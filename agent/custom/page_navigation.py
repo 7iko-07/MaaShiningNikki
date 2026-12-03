@@ -46,6 +46,7 @@ DEFAULT_ROUTES = [
     {"from": "主页面", "to": "设计中心", "tasks": ["导航确保底部菜单打开", "导航点击设计中心入口"]},
     {"from": "主页面", "to": "回家", "tasks": ["导航确保底部菜单打开", "导航点击回家入口"]},
     {"from": "主页面", "to": "织梦空间", "tasks": ["导航确保底部菜单打开", "导航点击织梦空间入口"]},
+    {"from": "织梦空间", "to": "主页面", "tasks": ["导航退出织梦空间"]},
     {"from": "设计中心", "to": "美甲", "tasks": ["导航点击美甲"]},
     {"from": "设计中心", "to": "制衣", "tasks": ["导航点击制衣引导"]},
     {"from": "设计中心", "to": "情报屋", "tasks": ["导航点击情报屋"]},
@@ -115,6 +116,18 @@ PLAYER_CARD_NODE = "玩家名片页面点击空白"
 DEFAULT_FALLBACK_STEPS = [PLAYER_CARD_NODE, "点击返回", "点击体力用尽确定", "主页点击esc", "点击OK-竞技场", "点击esc"]
 DEFAULT_DETECTION_HUBS = ["主页面", "独自", "设计中心", "结伴"]
 EXIT_CONFIRM_NODE = "关闭退出游戏确认弹窗"
+DREAMWEAVER_LOADING = "织梦空间专属加载中"
+DREAMWEAVER_HOME = "导航在织梦空间页面"
+DREAMWEAVER_RETURN_PAGES = (
+    DREAMWEAVER_HOME, "七日妙想页面", "七日制衣面料选择", "七日制衣作品页", "七日制衣切换部位",
+)
+
+
+def _image_orientation(image):
+    shape = getattr(image, "shape", ())
+    if len(shape) < 2 or shape[0] == shape[1]:
+        return None
+    return "landscape" if shape[1] > shape[0] else "portrait"
 
 
 class ExitConfirmError(RuntimeError):
@@ -335,6 +348,10 @@ class PageNavigateAction(CustomAction):
         if any(self._recognize(context, image, node) for node in target_nodes or []):
             logger.debug("page_navigate: target seen before fallback; confirming on next scan")
             return True
+        if _image_orientation(image) == "landscape":
+            returned = self._return_from_dreamweaver_subpage(context, image, deadline, interval, wait_nodes)
+            if returned is not None:
+                return returned
         for task_name in fallback_steps:
             if context.tasker.stopping:
                 return False
@@ -380,6 +397,53 @@ class PageNavigateAction(CustomAction):
                 return False
             logger.debug(f"page_navigate: fallback step failed: {task_name!r}")
             logger.warning("页面切换：返回操作失败")
+        return False
+
+    def _return_from_dreamweaver_subpage(self, context, image, deadline, interval, wait_nodes):
+        wait_nodes = [*wait_nodes, DREAMWEAVER_LOADING]
+        if self._recognize(context, image, DREAMWEAVER_LOADING):
+            remaining = deadline - time.monotonic()
+            return remaining > 0 and self._wait_while_intermediate(context, wait_nodes, remaining, interval)
+
+        def page(frame):
+            return next((node for node in DREAMWEAVER_RETURN_PAGES if self._recognize(context, frame, node)), None)
+
+        source = page(image)
+        if source is None:
+            return None
+        if source == DREAMWEAVER_HOME:
+            return True  # The caller can now take the explicit route to the portrait homepage.
+
+        result = context.run_recognition("七日分享返回按钮", image)
+        box = result.box if result and result.hit else None
+        if box is None or box.w <= 0 or box.h <= 0:
+            logger.error("织梦空间：未找到返回按钮")
+            return False
+        if context.tasker.stopping or time.monotonic() >= deadline:
+            return False
+        action = context.run_action_direct("Click", JClick(target=(box.x + box.w // 2, box.y + box.h // 2)))
+        if not action or not action.success:
+            logger.error("织梦空间：点击返回失败")
+            return False
+
+        previous = None
+        while not context.tasker.stopping and time.monotonic() < deadline:
+            image = self._screencap(context)
+            if image is None:
+                logger.error("织梦空间：获取返回画面失败")
+                return False
+            current = None
+            if _image_orientation(image) == "landscape" and not self._intermediate_reason(context, image, wait_nodes):
+                current = page(image)
+            if time.monotonic() >= deadline or context.tasker.stopping:
+                return False
+            if current and current != source and current == previous:
+                logger.debug(f"page_navigate: returned within dreamweaver: {source} -> {current}")
+                return True
+            previous = current
+            time.sleep(min(interval, max(0, deadline - time.monotonic())))
+        if not context.tasker.stopping:
+            logger.error("织梦空间：等待返回后页面超时")
         return False
 
     def _wait_while_intermediate(
@@ -469,9 +533,10 @@ class PageNavigateAction(CustomAction):
                 time.sleep(min(max(.1, interval), max(0, deadline - time.monotonic())))
             checked_nodes = set()
             detected = None
+            landscape = _image_orientation(image) == "landscape"
             for page_name in ordered_pages:
                 for node_name in pages[page_name]:
-                    if node_name in checked_nodes:
+                    if node_name in checked_nodes or (node_name == DREAMWEAVER_HOME and not landscape):
                         continue
                     checked_nodes.add(node_name)
                     if self._recognize(context, image, node_name):
@@ -559,8 +624,8 @@ class PageNavigateAction(CustomAction):
 
     def _screencap(self, context: Context):
         controller = context.tasker.controller
-        controller.post_screencap().wait()
-        return controller.cached_image
+        capture = controller.post_screencap().wait()
+        return controller.cached_image if capture.succeeded else None
 
     def _shortest_path(self, routes, start, target):
         graph = {}
@@ -716,12 +781,12 @@ class DismissExitConfirmAction(CustomAction):
 class NavigationClickAction(CustomAction):
     """Retry only a recognised button on the original, non-loading page."""
 
-    def _wait_screen_direction(self, context, deadline):
+    def _wait_screen_direction(self, context, deadline, target_directions=()):
         # A screencap during MuMu's rotation can enter its long failure backoff.
-        # Stable portrait permits another guarded entry check; landscape needs
-        # a reconnect before capturing with the new dimensions.
+        # A stable source allows a guarded retry until rotation is observed.
         deadline = min(deadline, time.monotonic() + 12)
         orientation, since = None, None
+        rotation_seen = False
         while time.monotonic() < deadline:
             if context.tasker.stopping:
                 return None
@@ -754,7 +819,8 @@ class NavigationClickAction(CustomAction):
                 break
             if value != orientation:
                 orientation, since = value, now
-            if now - since >= 0.5:
+            rotation_seen |= value in target_directions
+            if now - since >= 0.5 and (not rotation_seen or value in target_directions):
                 logger.debug(f"navigation_click: screen direction stable: {value}")
                 return value
             time.sleep(min(0.1, max(0, deadline - now)))
@@ -762,34 +828,33 @@ class NavigationClickAction(CustomAction):
         logger.error("页面切换：等待屏幕方向稳定超时")
         return None
 
-    def _refresh_landscape(self, context, deadline):
-        # MuMu retains the portrait capture dimensions after rotation. Reconnect
-        # before the first capture to avoid the native failure/retry backoff.
+    def _refresh_rotated_capture(self, context, deadline, target_orientation):
+        # Reconnect before the first capture with the new dimensions.
         controller = context.tasker.controller
         try:
             if context.tasker.stopping or time.monotonic() >= deadline:
-                return False
+                return None
             connection = controller.post_connection().wait()
             if not connection.succeeded:
                 logger.debug("navigation_click: reconnect after rotation failed")
                 logger.error("页面切换：旋转屏幕后连接失败")
-                return False
+                return None
             if context.tasker.stopping or time.monotonic() >= deadline:
-                return False
+                return None
             capture = controller.post_screencap().wait()
             if context.tasker.stopping or time.monotonic() >= deadline:
-                return False
+                return None
             image = controller.cached_image if capture.succeeded else None
-            if image is None or image.shape[1] <= image.shape[0]:
-                logger.debug("navigation_click: no fresh landscape capture after reconnect")
+            if _image_orientation(image) != target_orientation:
+                logger.debug(f"navigation_click: no fresh {target_orientation} capture after reconnect")
                 logger.error("页面切换：旋转屏幕后无法获取画面")
-                return False
-            logger.debug("navigation_click: landscape capture refreshed after reconnect")
-            return True
+                return None
+            logger.debug(f"navigation_click: {target_orientation} capture refreshed after reconnect")
+            return image
         except Exception as exc:
-            logger.debug(f"navigation_click: landscape reconnect raised: {exc}")
+            logger.debug(f"navigation_click: reconnect after rotation raised: {exc}")
             logger.error("页面切换：旋转屏幕后重新连接失败")
-            return False
+            return None
 
     def run(self, context: Context, argv: CustomAction.RunArg) -> bool:
         try:
@@ -814,8 +879,10 @@ class NavigationClickAction(CustomAction):
         next_click = started
         clicks = 0
         target_seen = False
-        landscape_refreshed = False
-        wait_landscape = params.get("wait_landscape")
+        rotation_refreshed = False
+        target_orientation = params.get("target_orientation")
+        target_directions = {"landscape": (1, 3), "portrait": (0, 2)}.get(target_orientation, ())
+        source_orientation = "portrait" if target_orientation == "landscape" else "landscape"
         while True:
             if time.monotonic() >= deadline:
                 logger.debug(f"navigation_click: timeout node={argv.node_name}, clicks={clicks}, target_seen={target_seen}")
@@ -824,31 +891,45 @@ class NavigationClickAction(CustomAction):
             checked_at = time.monotonic()
             if context.tasker.stopping:
                 return False
-            if wait_landscape and not landscape_refreshed:
-                direction = self._wait_screen_direction(context, deadline)
+            image = None
+            if target_directions and not rotation_refreshed:
+                direction = self._wait_screen_direction(context, deadline, target_directions)
                 if direction is None:
                     return False
-                if direction in (1, 3):
-                    if not self._refresh_landscape(context, deadline):
+                if direction in target_directions:
+                    image = self._refresh_rotated_capture(context, deadline, target_orientation)
+                    if image is None:
                         return False
-                    landscape_refreshed = True
-            image = navigation._screencap(context)
+                    rotation_refreshed = True
+            if image is None:
+                image = navigation._screencap(context)
+                if image is None:
+                    logger.error("页面切换：获取画面失败")
+                    return False
+            if target_directions:
+                expected_orientation = target_orientation if rotation_refreshed else source_orientation
+                if _image_orientation(image) != expected_orientation:
+                    time.sleep(min(0.25, max(0, deadline - time.monotonic())))
+                    continue
             image, _ = navigation._dismiss_exit_confirm(context, image, deadline)
             if time.monotonic() >= deadline:
                 logger.debug(f"navigation_click: capture exceeded deadline node={argv.node_name}")
                 logger.error("页面切换：获取画面超时")
                 return False
             # Latch arrival: even a later transient miss must never click the old entry.
-            target_seen = target_seen or any(navigation._recognize(context, image, node) for node in targets)
+            target_hit = (not target_directions or rotation_refreshed) and any(
+                navigation._recognize(context, image, node) for node in targets
+            )
+            target_seen = target_seen or target_hit
             loading = navigation._intermediate_reason(context, image, wait_nodes)
             if time.monotonic() >= deadline:
                 logger.debug(f"navigation_click: recognition exceeded deadline node={argv.node_name}")
                 logger.error("页面切换：识别页面超时")
                 return False
-            if target_seen and not loading:
+            if (target_hit if target_directions else target_seen) and not loading:
                 logger.debug(f"navigation_click: arrived node={argv.node_name}, clicks={clicks}, elapsed={time.monotonic() - started:.3f}s")
                 return True
-            if (not loading and not target_seen and not landscape_refreshed
+            if (not loading and not target_seen and not rotation_refreshed
                     and clicks < 3 and time.monotonic() >= next_click):
                 on_source = any(navigation._recognize(context, image, node) for node in sources)
                 if on_source:
@@ -867,10 +948,10 @@ class NavigationClickAction(CustomAction):
                                 target = [box.x, box.y, box.w, box.h]
                         action = context.run_action_direct("Click", JClick(target=target))
                         clicks += 1
-                        next_click = checked_at + 1 if wait_landscape else time.monotonic() + 1.5
+                        next_click = checked_at + 1 if target_directions else time.monotonic() + 1.5
                         logger.debug(f"navigation_click: node={argv.node_name}, click={clicks}/3, target={target}, success={bool(action and action.success)}")
                         if not action or not action.success:
                             return False
             now = time.monotonic()
-            delay = max(0, checked_at + 1 - now) if wait_landscape else 0.25
+            delay = max(0, checked_at + 1 - now) if target_directions else 0.25
             time.sleep(min(delay, max(0, deadline - now)))

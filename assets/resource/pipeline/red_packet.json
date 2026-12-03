@@ -10,11 +10,30 @@
     },
     "红包提示图标": {
         "recognition": {
-            "type": "TemplateMatch",
+            "type": "Or",
             "param": {
-                "template": "红包提示.png",
-                "roi": [0, 0, 140, 1280],
-                "threshold": 0.85
+                "any_of": [
+                    {
+                        "recognition": {
+                            "type": "TemplateMatch",
+                            "param": {
+                                "template": "红包提示.png",
+                                "roi": [0, 0, 140, 1280],
+                                "threshold": 0.85
+                            }
+                        }
+                    },
+                    {
+                        "recognition": {
+                            "type": "TemplateMatch",
+                            "param": {
+                                "template": "红包提示_闪光.png",
+                                "roi": [26, -532, 70, 78],
+                                "threshold": 0.88
+                            }
+                        }
+                    }
+                ]
             }
         }
     },

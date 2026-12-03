@@ -519,7 +519,7 @@ class DreamRunner:
         result = self.reco(node, image, roi)
         return valid_box(result.box) if result and result.hit else None
 
-    def wait(self, predicate, description, *, deadline=None, confirmations=2):
+    def wait(self, predicate, description, *, deadline=None, confirmations=2, required=True):
         deadline = time.monotonic() + 30 if deadline is None else deadline
         consecutive = 0
         while time.monotonic() < deadline:
@@ -532,7 +532,9 @@ class DreamRunner:
                 consecutive = 0
             # 仅限识别轮询的节流；实际结束由页面/工位状态决定。
             time.sleep(0.2)
-        raise DreamError(f"等待超时：{description}", "等待页面变化超时，请检查当前页面")
+        if required:
+            raise DreamError(f"等待超时：{description}", "等待页面变化超时，请检查当前页面")
+        return None
 
     def click(self, box):
         if self.context.tasker.stopping:
@@ -557,13 +559,18 @@ class DreamRunner:
 
     def sign_in(self):
         self.wait(self.space_ready, "织梦空间页面")
-        self.button("织梦今日签到图标")
+        box = self.wait(lambda image: self.box("织梦今日签到图标", image), "今日签到按钮", required=False)
+        if box is None:
+            logger.error("织梦空间：未找到今日签到按钮")
+            return False
+        self.click(box)
         self.wait(lambda image: self.hit("织梦每日奖励文字", image), "每日奖励弹窗")
         self.click([550, 625, 180, 55])
         self.wait(lambda image: self.hit("织梦获得奖励文字", image), "奖励弹窗")
         self.click([550, 625, 180, 55])
         self.wait(self.space_ready, "奖励弹窗关闭并回到织梦空间")
         logger.info("织梦空间：今日签到完成")
+        return True
 
     def management_ready(self, image, *, full=True):
         return (
@@ -702,18 +709,23 @@ class DreamRunner:
         self.management_entry("织梦经营订单入口")
         self.wait(self.map_ready, "订单驿站地图及今日进度")
 
-    def deliver_available(self):
+    def deliver_available(self, orders=None):
         while True:
             done, total = self.wait(self.map_ready, "订单地图")
             if done == total:
                 return done, total
-            # 每交完一单都重新截图、查找；不保存原来“可交付”的列表。
-            box = self.box("织梦可交付订单", self.image())
-            if box is None:
+            if orders is None:
+                label = self.box("织梦可交付订单", self.image())
+                if label is None:
+                    return done, total
+                # 标签靠近相邻订单；从文字中心向左下偏移，落在本张订单卡片内。
+                x, y, w, h = label
+                box = (x + w // 2 - 20, y + h // 2 + 20, 1, 1)
+            elif orders:
+                box = orders[0].card.box
+            else:
                 return done, total
-            # 标签靠近相邻订单；从文字中心向左下偏移，落在本张订单卡片内。
-            x, y, w, h = box
-            self.click((x + w // 2 - 20, y + h // 2 + 20, 1, 1))
+            self.click(box)
             self.wait(self.order_detail, "订单详情")
             self.button("织梦详情交付按钮")
             self.wait(lambda image: self.hit("织梦选择产品页面", image), "选择产品")
@@ -734,6 +746,8 @@ class DreamRunner:
                 return current if current == (done + 1, total) else None
 
             self.wait(delivered, "交付后今日完成数增加一次")
+            if orders is not None:
+                del orders[0]
             logger.info(f"织梦订单：今日已完成 {done + 1}/{total}")
 
     def require_order_images(self):
@@ -1059,10 +1073,18 @@ class DreamRunner:
         self.wait(self.management_ready, "订单返回织梦经营")
         self.produce(orders, use_stone)
         self.enter_orders()
-        done, total = self.deliver_available()
+        done, total = self.deliver_available(orders)
         if done != total:
             raise DreamError("记录的订单需求已生产并收获，但仍有订单不可交付；停止以避免重复生产")
         logger.info("织梦空间：今日订单完成")
+
+    def recover_after_order_error(self):
+        image = self.image()
+        if self.management_ready(image) or self.space_ready(image):
+            return
+        result = self.context.run_action("织梦空间任务链准备")
+        if not result or not result.success:
+            raise DreamError("订单驿站退出失败，无法进入售卖橱窗")
 
     def shop_frame(self, image):
         # 弹窗关闭与列表就绪在同一张新截图内判断，避免背景文字提前放行。
@@ -2166,7 +2188,14 @@ class DreamweaverSpaceAction(CustomAction):
             data = context.get_node_data(node)
             return bool(data and data.get("enabled"))
 
+        def report_error(task, error):
+            logger.debug(f"{task}：{error}")
+            reason = error.user_message if isinstance(error, DreamError) else "执行异常，请检查当前页面"
+            logger.error(f"{task}：{reason}")
+
         runner = DreamRunner(context)
+        succeeded = True
+        orders_completed = False
         try:
             if enabled("织梦选择七日妙想"):
                 runner.seven()
@@ -2179,12 +2208,23 @@ class DreamweaverSpaceAction(CustomAction):
                 data = context.get_node_data("清理成衣设置") or {}
                 runner.cleanup(data.get("attach", {}).get("name"))
             if enabled("织梦选择今日签到"):
-                runner.sign_in()
-            if enabled("织梦选择经营") and enabled("织梦选择每日能量晶矿"):
+                succeeded = runner.sign_in()
+            management = enabled("织梦选择经营")
+            if management and enabled("织梦选择每日能量晶矿"):
                 runner.mine()
-            if enabled("织梦选择经营") and enabled("织梦选择订单驿站"):
-                runner.orders(enabled("织梦选择能量石加速"))
-            if enabled("织梦选择经营") and enabled("织梦选择售卖橱窗"):
+            shop_enabled = management and enabled("织梦选择售卖橱窗")
+            if management and enabled("织梦选择订单驿站"):
+                try:
+                    runner.orders(enabled("织梦选择能量石加速"))
+                    orders_completed = True
+                except Exception as error:
+                    if context.tasker.stopping:
+                        return False
+                    report_error("织梦订单驿站", error)
+                    succeeded = False
+                    if shop_enabled:
+                        runner.recover_after_order_error()
+            if shop_enabled:
                 params = json.loads(getattr(argv, "custom_action_param", "") or "{}")
                 current = enabled("织梦售卖仅当期")
                 tomorrow = enabled("织梦售卖攒明日")
@@ -2194,11 +2234,9 @@ class DreamweaverSpaceAction(CustomAction):
                 runner.shop(
                     mode, params.get("sale_rounds", 0),
                     enabled("织梦售卖选择能量石"),
-                    after_orders=enabled("织梦选择订单驿站"),
+                    after_orders=orders_completed,
                 )
-            return True
+            return succeeded
         except Exception as error:
-            logger.debug(f"织梦空间：{error}")
-            reason = error.user_message if isinstance(error, DreamError) else "执行异常，请检查当前页面"
-            logger.error(f"织梦空间：{reason}")
+            report_error("织梦空间", error)
             return False

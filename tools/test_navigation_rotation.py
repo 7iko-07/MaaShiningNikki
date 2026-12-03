@@ -23,7 +23,7 @@ class RotationGuardTests(WithoutExitPopupTests):
         return SimpleNamespace(success=True, result=SimpleNamespace(
             success=True, output=f"SurfaceOrientation: {value}"))
 
-    def run_guard(self, values, deadline=15):
+    def run_guard(self, values, deadline=15, target_directions=()):
         values = iter(values)
         last = [0]
 
@@ -37,7 +37,7 @@ class RotationGuardTests(WithoutExitPopupTests):
         self.context.run_action.side_effect = query
         with patch.object(navigation.time, "monotonic", side_effect=lambda: self.now), \
              patch.object(navigation.time, "sleep", side_effect=self.advance):
-            result = self.action._wait_screen_direction(self.context, deadline)
+            result = self.action._wait_screen_direction(self.context, deadline, target_directions)
         self.context.tasker.controller.post_screencap.assert_not_called()
         self.context.tasker.controller.post_connection.assert_not_called()
         self.context.run_action_direct.assert_not_called()
@@ -60,6 +60,9 @@ class RotationGuardTests(WithoutExitPopupTests):
         self.assertEqual(self.run_guard([0]), 0)
         self.assertGreaterEqual(self.now, .5)
         self.assertLess(self.now, 1)
+
+    def test_source_is_not_accepted_after_rotation_starts(self):
+        self.assertIsNone(self.run_guard([1, 0, 1], target_directions=(0, 2)))
 
     def test_unstable_direction_times_out_without_resuming_capture(self):
         self.assertIsNone(self.run_guard([0, 1] * 60))
@@ -86,27 +89,38 @@ class RotationGuardTests(WithoutExitPopupTests):
         self.assertIsNone(self.action._wait_screen_direction(self.context, navigation.time.monotonic() + 15))
 
     def simulate_entry(self, arrive_after=None, source=lambda t: True,
-                       button=lambda t: True, loading=lambda t: False):
+                       button=lambda t: True, loading=lambda t: False, orientation="landscape"):
         clicks, captures = [], []
+        source_shape, target_shape = (1280, 720, 3), (720, 1280, 3)
+        source_direction, target_direction = 0, 1
+        if orientation == "portrait":
+            source_shape, target_shape = target_shape, source_shape
+            source_direction, target_direction = target_direction, source_direction
         controller = self.context.tasker.controller
         controller.post_connection.return_value.wait.return_value = SimpleNamespace(succeeded=True)
-        controller.post_screencap.return_value.wait.return_value = SimpleNamespace(succeeded=True)
-        controller.cached_image = SimpleNamespace(shape=(720, 1280, 3))
+        controller.cached_image = SimpleNamespace(shape=target_shape)
         self.context.run_action.side_effect = lambda *a, **kw: self.shell(
-            1 if arrive_after is not None and len(clicks) >= arrive_after else 0)
+            target_direction if arrive_after is not None and len(clicks) >= arrive_after else source_direction)
         self.context.run_recognition.side_effect = lambda name, image: SimpleNamespace(
-            hit=button(image), box=SimpleNamespace(x=int(image * 100), y=20, w=30, h=40))
+            hit=button(image.time), box=SimpleNamespace(x=int(image.time * 100), y=20, w=30, h=40))
 
         def capture(ctx):
             captures.append(self.now)
-            return self.now
+            return SimpleNamespace(
+                shape=target_shape if controller.post_connection.called else source_shape, time=self.now)
+
+        def capture_after_reconnect():
+            controller.cached_image = capture(self.context)
+            return SimpleNamespace(succeeded=True)
+
+        controller.post_screencap.return_value.wait.side_effect = capture_after_reconnect
 
         def click(kind, params):
             clicks.append((self.now, params.target))
             return SimpleNamespace(success=True)
 
         def recognize(ctx, image, node):
-            return controller.post_connection.called if node == "dream" else source(image)
+            return controller.post_connection.called if node == "dream" else source(image.time)
 
         self.context.run_action_direct.side_effect = click
         with patch.object(navigation.time, "monotonic", side_effect=lambda: self.now), \
@@ -114,10 +128,10 @@ class RotationGuardTests(WithoutExitPopupTests):
              patch.object(navigation.PageNavigateAction, "_screencap", side_effect=capture), \
              patch.object(navigation.PageNavigateAction, "_recognize", side_effect=recognize), \
              patch.object(navigation.PageNavigateAction, "_intermediate_reason",
-                          side_effect=lambda ctx, image, nodes: "loading" if loading(image) else ""):
+                          side_effect=lambda ctx, image, nodes: "loading" if loading(image.time) else ""):
             ok = self.action.run(self.context, SimpleNamespace(
                 node_name="entry", custom_action_param=json.dumps({
-                    "source_nodes": ["home"], "target_nodes": ["dream"], "wait_landscape": True})))
+                    "source_nodes": ["home"], "target_nodes": ["dream"], "target_orientation": orientation})))
         return ok, clicks, captures
 
     def test_failed_first_entry_retries_each_second_with_fresh_box(self):
@@ -146,6 +160,13 @@ class RotationGuardTests(WithoutExitPopupTests):
         self.assertEqual(len(clicks), 1)
         self.assertEqual(self.now, 15)
 
+    def test_exit_reconnects_once_after_portrait_stabilizes(self):
+        ok, clicks, captures = self.simulate_entry(arrive_after=1, orientation="portrait")
+        self.assertTrue(ok)
+        self.assertEqual(len(clicks), 1)
+        self.assertEqual(len(captures), 2)
+        self.context.tasker.controller.post_connection.assert_called_once()
+
     def test_leaving_homepage_prevents_retry(self):
         ok, clicks, _ = self.simulate_entry(source=lambda t: t < 1)
         self.assertFalse(ok)
@@ -159,13 +180,15 @@ class RotationGuardTests(WithoutExitPopupTests):
     def test_direction_guard_precedes_capture_and_landscape_reconnect(self):
         events = []
         argv = SimpleNamespace(node_name="entry", custom_action_param=json.dumps({
-            "source_nodes": ["home"], "target_nodes": ["dream"], "wait_landscape": True}))
+            "source_nodes": ["home"], "target_nodes": ["dream"], "target_orientation": "landscape"}))
+        source = SimpleNamespace(name="home", shape=(1280, 720, 3))
+        target = SimpleNamespace(name="dream", shape=(720, 1280, 3))
         self.context.run_recognition.return_value = SimpleNamespace(
             hit=True, box=SimpleNamespace(x=1, y=2, w=3, h=4))
 
         def screenshot(*args):
             events.append("capture")
-            return "dream" if "refresh" in events else "home"
+            return source
 
         def click(*args):
             events.append("click")
@@ -177,16 +200,16 @@ class RotationGuardTests(WithoutExitPopupTests):
 
         def refresh(*args):
             events.append("refresh")
-            return True
+            return target
 
         self.context.run_action_direct.side_effect = click
         with patch.object(navigation.PageNavigateAction, "_screencap", side_effect=screenshot), \
-             patch.object(navigation.PageNavigateAction, "_recognize", side_effect=lambda ctx, image, node: image == node), \
+             patch.object(navigation.PageNavigateAction, "_recognize", side_effect=lambda ctx, image, node: image.name == node), \
              patch.object(navigation.PageNavigateAction, "_intermediate_reason", return_value=""), \
              patch.object(self.action, "_wait_screen_direction", side_effect=guard), \
-             patch.object(self.action, "_refresh_landscape", side_effect=refresh):
+             patch.object(self.action, "_refresh_rotated_capture", side_effect=refresh):
             self.assertTrue(self.action.run(self.context, argv))
-        self.assertEqual(events, ["guard", "capture", "click", "guard", "refresh", "capture"])
+        self.assertEqual(events, ["guard", "capture", "click", "guard", "refresh"])
 
     def test_refresh_reconnects_before_capturing_new_dimensions(self):
         events = []
@@ -196,42 +219,49 @@ class RotationGuardTests(WithoutExitPopupTests):
         controller.post_screencap.return_value.wait.side_effect = lambda: (
             events.append("capture") or SimpleNamespace(succeeded=True))
         controller.cached_image = SimpleNamespace(shape=(720, 1280, 3))
-        self.assertTrue(self.action._refresh_landscape(self.context, navigation.time.monotonic() + 15))
+        self.assertIs(self.action._refresh_rotated_capture(
+            self.context, navigation.time.monotonic() + 15, "landscape"), controller.cached_image)
         self.assertEqual(events, ["reconnect", "capture"])
 
     def test_failed_reconnect_never_captures(self):
         controller = self.context.tasker.controller
         controller.post_connection.return_value.wait.return_value = SimpleNamespace(succeeded=False)
-        self.assertFalse(self.action._refresh_landscape(self.context, navigation.time.monotonic() + 15))
+        self.assertIsNone(self.action._refresh_rotated_capture(
+            self.context, navigation.time.monotonic() + 15, "landscape"))
         controller.post_screencap.assert_not_called()
 
     def test_landscape_arrival_does_not_repeat_entry_or_reconnect(self):
         argv = SimpleNamespace(node_name="entry", custom_action_param=json.dumps({
-            "source_nodes": ["home"], "target_nodes": ["dream"], "wait_landscape": True}))
+            "source_nodes": ["home"], "target_nodes": ["dream"], "target_orientation": "landscape"}))
+        source = SimpleNamespace(shape=(1280, 720, 3))
+        target = SimpleNamespace(shape=(720, 1280, 3))
         self.context.run_recognition.return_value = SimpleNamespace(
             hit=True, box=SimpleNamespace(x=1, y=2, w=3, h=4))
         self.context.run_action_direct.return_value = SimpleNamespace(success=True)
         with patch.object(navigation.time, "monotonic", side_effect=lambda: self.now), \
              patch.object(navigation.time, "sleep", side_effect=self.advance), \
-             patch.object(navigation.PageNavigateAction, "_screencap", return_value=object()), \
+             patch.object(navigation.PageNavigateAction, "_screencap", side_effect=[source, target, target]), \
              patch.object(navigation.PageNavigateAction, "_recognize", side_effect=lambda ctx, image, node: node == "home" or self.now >= 2), \
              patch.object(navigation.PageNavigateAction, "_intermediate_reason", return_value=""), \
              patch.object(self.action, "_wait_screen_direction", side_effect=[0, 1]) as guard, \
-             patch.object(self.action, "_refresh_landscape", return_value=True) as refresh:
+             patch.object(self.action, "_refresh_rotated_capture", return_value=target) as refresh:
             self.assertTrue(self.action.run(self.context, argv))
         self.assertEqual(self.context.run_action_direct.call_count, 1)
         self.assertEqual(guard.call_count, 2)
         refresh.assert_called_once()
 
-    def test_failed_or_portrait_capture_cannot_pass_refresh(self):
+    def test_failed_or_wrong_direction_capture_cannot_pass_refresh(self):
         controller = self.context.tasker.controller
         controller.post_connection.return_value.wait.return_value = SimpleNamespace(succeeded=True)
-        for succeeded, image in ((False, SimpleNamespace(shape=(720, 1280, 3))),
-                                 (True, SimpleNamespace(shape=(1280, 720, 3))), (True, None)):
-            with self.subTest(succeeded=succeeded, image=image):
+        landscape = SimpleNamespace(shape=(720, 1280, 3))
+        portrait = SimpleNamespace(shape=(1280, 720, 3))
+        for succeeded, image, orientation in ((False, landscape, "landscape"), (True, portrait, "landscape"),
+                                              (True, landscape, "portrait"), (True, None, "landscape")):
+            with self.subTest(succeeded=succeeded, image=image, orientation=orientation):
                 controller.post_screencap.return_value.wait.return_value = SimpleNamespace(succeeded=succeeded)
                 controller.cached_image = image
-                self.assertFalse(self.action._refresh_landscape(self.context, navigation.time.monotonic() + 15))
+                self.assertIsNone(self.action._refresh_rotated_capture(
+                    self.context, navigation.time.monotonic() + 15, orientation))
 
     def test_reconnect_past_deadline_never_captures(self):
         controller = self.context.tasker.controller
@@ -240,7 +270,7 @@ class RotationGuardTests(WithoutExitPopupTests):
             return SimpleNamespace(succeeded=True)
         controller.post_connection.return_value.wait.side_effect = slow_connection
         with patch.object(navigation.time, "monotonic", side_effect=lambda: self.now):
-            self.assertFalse(self.action._refresh_landscape(self.context, 15))
+            self.assertIsNone(self.action._refresh_rotated_capture(self.context, 15, "landscape"))
         controller.post_screencap.assert_not_called()
 
     def test_capture_past_deadline_cannot_report_late_arrival(self):
@@ -258,11 +288,12 @@ class RotationGuardTests(WithoutExitPopupTests):
 
     def test_guard_failure_stops_without_another_capture_or_retry(self):
         argv = SimpleNamespace(node_name="entry", custom_action_param=json.dumps({
-            "source_nodes": ["home"], "target_nodes": ["dream"], "wait_landscape": True}))
+            "source_nodes": ["home"], "target_nodes": ["dream"], "target_orientation": "landscape"}))
         self.context.run_recognition.return_value = SimpleNamespace(
             hit=True, box=SimpleNamespace(x=1, y=2, w=3, h=4))
         self.context.run_action_direct.return_value = SimpleNamespace(success=True)
-        with patch.object(navigation.PageNavigateAction, "_screencap", return_value="home") as cap, \
+        with patch.object(navigation.PageNavigateAction, "_screencap", return_value=SimpleNamespace(
+                shape=(1280, 720, 3))) as cap, \
              patch.object(navigation.PageNavigateAction, "_recognize", side_effect=lambda ctx, image, node: node == "home"), \
              patch.object(navigation.PageNavigateAction, "_intermediate_reason", return_value=""), \
              patch.object(self.action, "_wait_screen_direction", side_effect=[0, None]):
@@ -270,12 +301,16 @@ class RotationGuardTests(WithoutExitPopupTests):
         cap.assert_called_once()
         self.context.run_action_direct.assert_called_once()
 
-    def test_only_dream_entry_enables_guard_and_shell_has_no_successors(self):
+    def test_only_dream_entry_and_exit_enable_rotation_and_shell_has_no_successors(self):
         nodes = load_jsonc(ROOT / "assets/resource/pipeline/navigation.json")
-        guarded = [name for name, node in nodes.items()
-                   if isinstance(node.get("action"), dict) and
-                   node["action"].get("param", {}).get("custom_action_param", {}).get("wait_landscape")]
-        self.assertEqual(guarded, ["导航识别并点击织梦空间"])
+        guarded = {}
+        for name, node in nodes.items():
+            action = node.get("action")
+            if isinstance(action, dict):
+                orientation = action.get("param", {}).get("custom_action_param", {}).get("target_orientation")
+                if orientation:
+                    guarded[name] = orientation
+        self.assertEqual(guarded, {"导航识别并点击织梦空间": "landscape", "导航退出织梦空间": "portrait"})
         self.assertNotIn("next", nodes["导航查询屏幕方向"])
 
 

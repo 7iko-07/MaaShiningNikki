@@ -321,6 +321,33 @@ class ShopTests(unittest.TestCase):
             runner.orders.assert_called_once_with(True)
             runner.shop.assert_called_once_with("tomorrow", 3, False, after_orders=True)
 
+    def test_missing_sign_and_order_error_do_not_block_shop(self):
+        context = Mock()
+        context.tasker.stopping = False
+        flags = {"织梦选择今日签到", "织梦选择经营", "织梦选择每日能量晶矿",
+                 "织梦选择订单驿站", "织梦选择售卖橱窗"}
+        context.get_node_data.side_effect = lambda node: {"enabled": node in flags}
+        with patch.object(dream, "DreamRunner") as factory, patch.object(dream, "logger") as logger:
+            runner = factory.return_value
+            runner.sign_in.return_value = False
+            runner.orders.side_effect = dream.DreamError("交付结果待确认")
+            self.assertFalse(dream.DreamweaverSpaceAction().run(context, SimpleNamespace()))
+        self.assertEqual([call[0] for call in runner.method_calls],
+                         ["sign_in", "mine", "orders", "recover_after_order_error", "shop"])
+        runner.shop.assert_called_once_with("stock", 0, False, after_orders=False)
+        logger.error.assert_called_once_with("织梦订单驿站：交付结果待确认")
+
+    def test_order_recovery_reuses_space_navigation_when_outside_management(self):
+        runner = self.runner()
+        runner.image = Mock(return_value=object())
+        runner.management_ready = Mock(side_effect=[True, False])
+        runner.space_ready = Mock(return_value=False)
+        runner.context.run_action.return_value = SimpleNamespace(success=True)
+        runner.recover_after_order_error()
+        runner.context.run_action.assert_not_called()
+        runner.recover_after_order_error()
+        runner.context.run_action.assert_called_once_with("织梦空间任务链准备")
+
     def test_options_reference_real_nodes_and_keep_business_default_zero(self):
         interface = json.loads((ROOT / "assets/interface.json").read_text(encoding="utf-8"))
         pipeline = load_jsonc(ROOT / "assets/resource/pipeline/dreamweaver_space.json")

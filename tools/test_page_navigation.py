@@ -280,8 +280,9 @@ class NavigationTests(WithoutExitPopupTests):
         context.run_action_direct.assert_not_called()
 
     def test_default_targets_exclude_pages_without_a_route_to_target(self):
-        for target, expected in (("主页面", {"主页面"}), ("任务", {"任务", "主页面"}),
-                                 ("美甲", {"美甲", "主页面", "设计中心", "制衣", "情报屋", "美甲我的店铺", "美甲采购", "美甲投稿征集"})):
+        for target, expected in (("主页面", {"主页面", "织梦空间"}), ("任务", {"任务", "主页面", "织梦空间"}),
+                                 ("美甲", {"美甲", "主页面", "织梦空间", "设计中心", "制衣", "情报屋",
+                                         "美甲我的店铺", "美甲采购", "美甲投稿征集"})):
             with self.subTest(target=target):
                 order = self.action._build_detection_order(
                     navigation.DEFAULT_PAGES, navigation.DEFAULT_ROUTES, target,
@@ -320,7 +321,7 @@ class NavigationTests(WithoutExitPopupTests):
         )
         self.assertEqual(order[:2], ["竞技场入口区域", "独自"])
         self.assertEqual(set(order), {"竞技场入口区域", "独自", "结伴", "主页面", "竞技场",
-                                      "主线故事", "时空回廊", "心阶", "搭配评选赛"})
+                                      "主线故事", "时空回廊", "心阶", "搭配评选赛", "织梦空间"})
 
     def test_scan_logs_candidate_and_node_counts_once_per_attempt(self):
         self.action._screencap = Mock(return_value="screen")
@@ -547,7 +548,7 @@ class NavigationTests(WithoutExitPopupTests):
         warning.assert_not_called()
         self.assertEqual(self.action._run_fallback_step.call_count, 2)
         for call in self.action._detect_current_page.call_args_list:
-            self.assertEqual(call.kwargs["ordered_pages"], ["主页面"])
+            self.assertEqual(call.kwargs["ordered_pages"], ["主页面", "织梦空间"])
 
     def test_missing_safe_fallback_fails_without_route_action(self):
         self.prepare_route(None)
@@ -625,6 +626,60 @@ class NavigationFallbackTests(WithoutExitPopupTests):
         self.context.run_task.return_value = SimpleNamespace(status=SimpleNamespace(succeeded=True))
         self.action._screencap = Mock(return_value="fresh")
         self.action._intermediate_reason = Mock(return_value="")
+
+    def test_monthly_card_can_navigate_from_dreamweaver_editor_to_shop(self):
+        inner_pages = iter(["七日制衣切换部位", "七日妙想页面", navigation.DREAMWEAVER_HOME])
+        screen = SimpleNamespace(node="七日制衣面料选择", shape=(720, 1280, 3))
+        clicked_pages = []
+
+        def click(kind, params):
+            clicked_pages.append(screen.node)
+            screen.node = next(inner_pages)
+            return SimpleNamespace(success=True)
+
+        def run_task(name):
+            if name == "导航退出织梦空间":
+                self.assertEqual(screen.node, navigation.DREAMWEAVER_HOME)
+                screen.node = "是否是主页面"
+                screen.shape = (1280, 720, 3)
+            elif name == "导航点击商城入口":
+                self.assertEqual(screen.node, "是否是主页面")
+                screen.node = "导航在商城页面"
+            return SimpleNamespace(status=SimpleNamespace(succeeded=True))
+
+        self.action._screencap.side_effect = lambda context: screen
+        self.action._recognize = Mock(side_effect=lambda context, image, node: image.node == node)
+        self.context.run_action_direct.side_effect = click
+        self.context.run_task.side_effect = run_task
+        argv = SimpleNamespace(custom_action_param=json.dumps({"target": "商城"}))
+
+        self.assertTrue(self.action.run(self.context, argv))
+        self.assertEqual(clicked_pages, ["七日制衣面料选择", "七日制衣切换部位", "七日妙想页面"])
+        self.assertEqual([call.args[0] for call in self.context.run_task.call_args_list],
+                         ["导航退出织梦空间", "导航确保侧边菜单打开", "导航点击商城入口"])
+        self.context.run_action.assert_not_called()
+
+    def test_dreamweaver_return_stops_at_an_unrecognized_dialog(self):
+        now = 0.0
+        screen = SimpleNamespace(node="七日制衣面料选择", shape=(720, 1280, 3))
+
+        def click(kind, params):
+            screen.node = "unknown"
+            return SimpleNamespace(success=True)
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        self.action._screencap.return_value = screen
+        self.action._recognize = Mock(side_effect=lambda context, image, node: image.node == node)
+        self.context.run_action_direct.side_effect = click
+        with patch.object(navigation.time, "monotonic", side_effect=lambda: now), \
+             patch.object(navigation.time, "sleep", side_effect=advance):
+            self.assertFalse(self.action._run_fallback_step(self.context, ["点击esc"], timeout=1))
+        self.context.run_action_direct.assert_called_once()
+        self.context.run_task.assert_not_called()
+        self.context.run_action.assert_not_called()
 
     def test_fresh_target_hit_skips_return_and_other_fallbacks(self):
         self.action._recognize = Mock(return_value=True)
@@ -1121,7 +1176,8 @@ class NavigationClickTests(WithoutExitPopupTests):
                 context = Mock()
                 context.tasker.stopping = False
                 context.run_action.return_value = SimpleNamespace(success=True, result=SimpleNamespace(
-                    success=True, output="SurfaceOrientation: 0"))
+                    success=True, output="SurfaceOrientation: 1"))
+                landscape = SimpleNamespace(shape=(720, 1280, 3))
                 def recognize(self, ctx, image, name):
                     if name == loader:
                         return now[0] < 2
@@ -1130,7 +1186,8 @@ class NavigationClickTests(WithoutExitPopupTests):
                     return name == "是否是主页面"
                 with patch.object(navigation.time, "monotonic", side_effect=lambda: now[0]), \
                      patch.object(navigation.time, "sleep", side_effect=lambda dt: now.__setitem__(0, now[0] + dt)), \
-                     patch.object(navigation.PageNavigateAction, "_screencap", return_value=object()), \
+                     patch.object(navigation.PageNavigateAction, "_screencap", return_value=landscape), \
+                     patch.object(navigation.NavigationClickAction, "_refresh_rotated_capture", return_value=landscape), \
                      patch.object(navigation.PageNavigateAction, "_recognize", new=recognize):
                     ok = navigation.NavigationClickAction().run(context, SimpleNamespace(
                         node_name="导航识别并点击织梦空间", custom_action_param=json.dumps(click_params)))
@@ -1192,7 +1249,7 @@ class NavigationClickTests(WithoutExitPopupTests):
                 self.assertTrue(params["custom_action_param"][key])
                 for ref in params["custom_action_param"][key]:
                     self.assertIn(ref, all_nodes)
-        self.assertEqual(len(guarded), 29)
+        self.assertEqual(len(guarded), 30)
 
 
 if __name__ == "__main__":

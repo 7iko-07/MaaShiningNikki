@@ -303,13 +303,23 @@ class DreamTests(unittest.TestCase):
 
     def test_sign_in_waits_for_each_popup_and_closes_each_only_once(self):
         runner = self.runner()
-        runner.button = Mock()
+        sign_box = (1170, 125, 90, 90)
         runner.click = Mock()
-        runner.wait = Mock(return_value=True)
-        runner.sign_in()
-        self.assertEqual(runner.click.call_args_list[0].args[0], [550, 625, 180, 55])
-        self.assertEqual(runner.click.call_count, 2)
-        runner.button.assert_called_once_with("织梦今日签到图标")
+        runner.wait = Mock(side_effect=[True, sign_box, True, True, True])
+        self.assertTrue(runner.sign_in())
+        self.assertEqual([call.args[0] for call in runner.click.call_args_list],
+                         [sign_box, [550, 625, 180, 55], [550, 625, 180, 55]])
+
+    def test_missing_sign_in_button_reports_error_without_clicking(self):
+        runner = self.runner()
+        runner.image = Mock(return_value=object())
+        runner.space_ready = Mock(return_value=True)
+        runner.box = Mock(return_value=None)
+        runner.click = Mock()
+        with self.selection_clock(), patch.object(dream, "logger") as logger:
+            self.assertFalse(runner.sign_in())
+        logger.error.assert_called_once_with("织梦空间：未找到今日签到按钮")
+        runner.click.assert_not_called()
 
     def test_popup_background_does_not_count_as_space_return(self):
         runner = self.runner()
@@ -361,6 +371,25 @@ class DreamTests(unittest.TestCase):
         runner.click = Mock()
         self.assertEqual(runner.deliver_available(), (5, 5))
         runner.click.assert_not_called()
+
+    def test_recorded_delivery_uses_card_positions_and_removes_only_confirmed_orders(self):
+        runner = self.runner()
+        first = self.order()
+        second = dream.Order(dream.Card(2, (716, 379, 70, 77)), 10, (None, "丝绒", "红色系"))
+        orders = [first, second]
+        runner.box = Mock()
+        runner.click = Mock()
+        runner.button = Mock()
+        runner.wait = Mock(side_effect=[
+            (3, 5), True, True, True, (4, 5),
+            (4, 5), True, True, True, dream.DreamError("交付结果待确认"),
+        ])
+        with self.assertRaisesRegex(dream.DreamError, "交付结果待确认"):
+            runner.deliver_available(orders)
+        self.assertEqual([call.args[0] for call in runner.click.call_args_list],
+                         [first.card.box, [319, 221, 17, 11], second.card.box, [319, 221, 17, 11]])
+        self.assertEqual(orders, [second])
+        runner.box.assert_not_called()
 
     def test_incomplete_selection_never_clicks_delivery_again(self):
         runner = self.runner()
@@ -621,6 +650,7 @@ class DreamTests(unittest.TestCase):
             runner.orders(False)
         runner.read_orders.assert_called_once_with(1)
         runner.produce.assert_called_once()
+        self.assertIs(runner.deliver_available.call_args.args[0], runner.read_orders.return_value)
 
     def test_exact_required_material_does_not_fall_back_to_any(self):
         runner = self.runner()
@@ -766,6 +796,7 @@ class DreamTests(unittest.TestCase):
 
     def test_action_runs_selected_sign_before_orders_and_failure_propagates(self):
         context = Mock()
+        context.tasker.stopping = False
         flags = {"织梦选择今日签到", "织梦选择经营", "织梦选择订单驿站", "织梦选择能量石加速"}
         context.get_node_data.side_effect = lambda node: {"enabled": node in flags}
         with patch.object(dream, "DreamRunner") as factory:

@@ -236,7 +236,7 @@
                     "source_nodes": ["是否是主页面"],
                     "target_nodes": ["导航在织梦空间页面"],
                     "wait_nodes": ["织梦空间专属加载中"],
-                    "wait_landscape": true
+                    "target_orientation": "landscape"
                 }
             }
         },
@@ -293,6 +293,28 @@
                         }
                     }
                 ]
+            }
+        },
+        "post_delay": 0
+    },
+    "导航退出织梦空间": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["导航在织梦空间页面", "织梦经营返回按钮"],
+                "box_index": 1
+            }
+        },
+        "action": {
+            "type": "Custom",
+            "param": {
+                "custom_action": "navigation_click",
+                "custom_action_param": {
+                    "source_nodes": ["导航在织梦空间页面"],
+                    "target_nodes": ["是否是主页面"],
+                    "wait_nodes": ["织梦空间专属加载中"],
+                    "target_orientation": "portrait"
+                }
             }
         },
         "post_delay": 0
