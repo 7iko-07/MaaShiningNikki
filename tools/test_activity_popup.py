@@ -19,13 +19,13 @@ spec = importlib.util.spec_from_file_location(
 click_module = importlib.util.module_from_spec(spec)
 with patch.object(AgentServer, "register_custom_action", return_value=True):
     spec.loader.exec_module(click_module)
-PIPELINE = json.loads((ROOT / "assets/resource/pipeline/eternal_day_revelation.json").read_text(encoding="utf-8"))
-WAIT_NODE = "等待永昼启示录活动主页"
-PARAMS = PIPELINE[WAIT_NODE]["custom_action_param"]
+PIPELINE = json.loads((ROOT / "assets/resource/pipeline/activity_challenge.json").read_text(encoding="utf-8"))
 
 
-class ActivityPopupTests(unittest.TestCase):
+class ActivityPopupChecks:
     def setUp(self):
+        self.wait_node = f"等待{self.activity}活动主页"
+        self.params = PIPELINE[self.wait_node]["custom_action_param"]
         self.now = 0.0
         self.context = Mock()
         self.context.tasker.stopping = False
@@ -35,7 +35,7 @@ class ActivityPopupTests(unittest.TestCase):
         self.controller.post_screencap.return_value.wait.return_value.succeeded = True
         self.controller.post_click.return_value.wait.return_value.succeeded = True
         self.popup = lambda: False
-        self.ready = lambda node: node == PARAMS["ready_nodes"][0]
+        self.ready = lambda node: node == self.params["ready_nodes"][0]
         self.probe.run_recognition.side_effect = self.recognize
         self.click_times = []
         self.controller.post_click.side_effect = self.click
@@ -51,19 +51,19 @@ class ActivityPopupTests(unittest.TestCase):
 
     def recognize(self, node, image, **kwargs):
         self.assertIs(image, self.controller.cached_image)
-        if node == PARAMS["popup_node"]:
+        if node == self.params["popup_node"]:
             return SimpleNamespace(hit=self.popup())
         self.assertEqual(kwargs, {"pipeline_override": {node: {"enabled": True}}})
         return SimpleNamespace(hit=self.ready(node))
 
     def click(self, x, y):
-        self.assertEqual((x, y), (342, 50))
+        self.assertEqual((x, y), self.close_point)
         self.click_times.append(self.now)
         return Mock(wait=Mock(return_value=SimpleNamespace(succeeded=True)))
 
     def run_action(self):
         return click_module.ClickAndWaitChangeAction().run(self.context, SimpleNamespace(
-            custom_action_param=json.dumps(PARAMS), node_name=WAIT_NODE,
+            custom_action_param=json.dumps(self.params), node_name=self.wait_node,
         ))
 
     def test_no_popup_and_ready_page_does_not_click_blank(self):
@@ -77,8 +77,8 @@ class ActivityPopupTests(unittest.TestCase):
         self.assertEqual(len(self.click_times), 2)
         self.assertGreaterEqual(self.click_times[1] - self.click_times[0], 0.5)
         names = [call.args[0] for call in self.probe.run_recognition.call_args_list]
-        self.assertEqual(names[-1], PARAMS["ready_nodes"][0])
-        self.assertTrue(all(name == PARAMS["popup_node"] for name in names[:-1]))
+        self.assertEqual(names[-1], self.params["ready_nodes"][0])
+        self.assertTrue(all(name == self.params["popup_node"] for name in names[:-1]))
 
     def test_unknown_loading_page_waits_without_clicking_until_popup_arrives(self):
         self.popup = lambda: self.now >= 1 and not self.click_times
@@ -89,7 +89,7 @@ class ActivityPopupTests(unittest.TestCase):
 
     def test_popup_disappearing_is_not_enough_without_a_ready_page(self):
         self.popup = lambda: not self.click_times
-        self.ready = lambda node: self.now >= 2 and node == PARAMS["ready_nodes"][0]
+        self.ready = lambda node: self.now >= 2 and node == self.params["ready_nodes"][0]
         self.assertTrue(self.run_action())
         self.assertEqual(len(self.click_times), 1)
         self.assertGreaterEqual(self.now, 2)
@@ -136,6 +136,16 @@ class ActivityPopupTests(unittest.TestCase):
         self.probe.run_recognition.side_effect = slow_recognition
         self.assertFalse(self.run_action())
         self.controller.post_click.assert_not_called()
+
+
+class UtopiaActivityPopupTests(ActivityPopupChecks, unittest.TestCase):
+    activity = "彻夜乌托邦"
+    close_point = (358, 75)
+
+
+class WishActivityPopupTests(ActivityPopupChecks, unittest.TestCase):
+    activity = "心愿绽放时"
+    close_point = (331, 83)
 
 
 if __name__ == "__main__":

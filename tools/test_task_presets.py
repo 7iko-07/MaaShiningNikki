@@ -76,7 +76,7 @@ class TaskPresetTests(unittest.TestCase):
 
     def test_preview_preserves_optional_task_defaults(self):
         tasks = {task["name"]: task for task in self.presets["全部任务"]["task"]}
-        for name in ["活动：永昼启示录", "剧情自动点击"]:
+        for name in ["活动：彻夜乌托邦", "活动：心愿绽放时", "剧情自动点击"]:
             self.assertFalse(tasks[name]["enabled"])
         self.assertTrue(all(task["enabled"] for task in self.presets["完整日常"]["task"]))
 

@@ -6,8 +6,8 @@
     "license": "MIT",
     "welcome": "# 公告\n\n**闪现吧暖暖不会修改任何游戏数据，仅通过视觉算法与模拟键鼠运行，理论上不会被封号。**\n\n**但本质仍属于第三方程序，有被检测到的风险，后果请自行承担**",
     "github": "https://github.com/7iko-07/MaaShiningNikki",
-    "version": "v0.0.20-nightly.20261125",
-    "title": "闪现吧暖暖v0.0.20#11.25 - 虹猫蓝兔#11.19",
+    "version": "v0.0.21-nightly.20261204",
+    "title": "闪现吧暖暖v0.0.21#12.04 - 暖暖生日#12.06",
     "icon": "logo.ico",
     "mirrorchyan_rid": "MaaShiningNikki",
     "mirrorchyan_multiplatform": true,
@@ -214,9 +214,9 @@
         },
         {
             "name": "联盟兑换幻之券",
-            "label": "🎫 联盟兑换幻之券",
+            "label": "🎫 联盟商店",
             "entry": "联盟兑换幻之券任务链入口",
-            "description": "购买幻之券、绮之券，各可设置1～3张；库存或联盟币不足时按可买数量购买。",
+            "description": "兑换消耗联盟币。库存或联盟币不足时按可买数量购买。",
             "option": [
                 "联盟商店"
             ]
@@ -228,18 +228,18 @@
             "description": "领取每周礼包，建议每周运行一次。"
         },
         {
-            "name": "活动：虹猫蓝兔",
-            "label": "🐇 活动：虹猫蓝兔",
-            "entry": "虹猫蓝兔任务链入口",
+            "name": "活动：彻夜乌托邦",
+            "label": "🎵 活动：彻夜乌托邦",
+            "entry": "彻夜乌托邦任务链入口",
             "default_check": false,
-            "description": "自动进入寻心问剑并点击一键扫荡。要自动推进剧情，请先手动进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
+            "description": "自动完成挑战关卡首通，并批量完成剩余挑战次数。\n\n如需自动推进剧情，请先进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
         },
         {
-            "name": "活动：永昼启示录",
-            "label": "☀️ 活动：永昼启示录",
-            "entry": "永昼启示录任务链入口",
+            "name": "活动：心愿绽放时",
+            "label": "🎂 活动：心愿绽放时",
+            "entry": "心愿绽放时任务链入口",
             "default_check": false,
-            "description": "自动完成挑战关卡首通，并批量完成剩余挑战次数。"
+            "description": "自动完成挑战关卡首通，并批量完成剩余挑战次数。\n\n如需自动推进剧情，请先进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
         },
         {
             "name": "翻转印象",
@@ -314,8 +314,8 @@
                 {"name": "回忆小铺", "enabled": true, "group": []},
                 {"name": "联盟兑换幻之券", "enabled": true, "group": []},
                 {"name": "每周礼包", "enabled": true, "group": []},
-                {"name": "活动：虹猫蓝兔", "enabled": false, "group": []},
-                {"name": "活动：永昼启示录", "enabled": false, "group": []},
+                {"name": "活动：彻夜乌托邦", "enabled": false, "group": []},
+                {"name": "活动：心愿绽放时", "enabled": false, "group": []},
                 {"name": "翻转印象", "enabled": false, "group": ["往期活动"]},
                 {"name": "入夜派对", "enabled": true, "group": ["辅助工具"]},
                 {"name": "兑换码", "enabled": true, "group": ["辅助工具"]},
@@ -638,9 +638,9 @@
         "联盟商店": {
             "type": "checkbox",
             "label": "联盟商店",
-            "description": "选择要购买的券；库存或联盟币不足时按可买数量购买。",
+            "description": "默认勾选幻之券和绮之券，可单独勾选其中一种。",
             "default_case": [
-                "幻之券"
+                "幻之券", "绮之券"
             ],
             "cases": [
                 {

@@ -1,0 +1,306 @@
+{
+    "彻夜乌托邦任务链入口": {
+        "action": "Custom",
+        "custom_action": "page_navigate",
+        "custom_action_param": {
+            "target": "主页面"
+        },
+        "next": ["打开彻夜乌托邦", "查找彻夜乌托邦入口"]
+    },
+    "查找彻夜乌托邦入口": {
+        "action": "Swipe",
+        "begin": [54, 604],
+        "end": [58, 285],
+        "max_hit": 3,
+        "post_delay": 500,
+        "next": ["打开彻夜乌托邦", "查找彻夜乌托邦入口"]
+    },
+    "打开彻夜乌托邦": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "roi": [3, 122, 112, 695],
+                "expected": ["乌托邦", "彻夜", "邦"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [3, 122, 112, 695],
+                "template": "activity_challenge/utopia_home.png",
+                "threshold": 0.85
+            }
+        ],
+        "action": "Click",
+        "next": ["等待彻夜乌托邦活动主页"]
+    },
+    "等待彻夜乌托邦活动主页": {
+        "action": "Custom",
+        "custom_action": "click_and_wait_change",
+        "custom_action_param": {
+            "target": [343, 67, 31, 17],
+            "popup_node": "彻夜乌托邦签到弹窗",
+            "ready_nodes": ["进入彻夜乌托邦挑战关卡"]
+        },
+        "next": ["进入彻夜乌托邦挑战关卡"],
+        "focus": {
+            "Node.Action.Failed": "彻夜乌托邦：活动主页未就绪"
+        }
+    },
+    "彻夜乌托邦签到弹窗": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "roi": [249, 221, 221, 86],
+                "expected": ["活动签到"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [249, 221, 221, 86],
+                "template": "activity_challenge/utopia_sign_in.png",
+                "threshold": 0.85
+            }
+        ]
+    },
+    "进入彻夜乌托邦挑战关卡": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "And",
+                "all_of": [
+                    {
+                        "recognition": "OCR",
+                        "roi": [151, 794, 210, 224],
+                        "expected": ["挑战关卡"],
+                        "model": "ppocr_v6"
+                    },
+                    {
+                        "recognition": "OCR",
+                        "roi": [0, 91, 351, 216],
+                        "expected": ["乌托邦", "彻夜", "邦"],
+                        "model": "ppocr_v6"
+                    }
+                ]
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [151, 794, 210, 224],
+                "template": [
+                    "activity_challenge/utopia_challenge_purple.png",
+                    "activity_challenge/utopia_challenge_gold.png"
+                ],
+                "threshold": 0.85
+            }
+        ],
+        "action": "Click",
+        "next": ["限时活动挑战次数用尽", "限时活动批量挑战", "限时活动开始首通"],
+        "timeout": 15000
+    },
+    "心愿绽放时任务链入口": {
+        "action": "Custom",
+        "custom_action": "page_navigate",
+        "custom_action_param": {
+            "target": "主页面"
+        },
+        "next": ["打开心愿绽放时", "查找心愿绽放时入口"]
+    },
+    "查找心愿绽放时入口": {
+        "action": "Swipe",
+        "begin": [54, 604],
+        "end": [58, 285],
+        "max_hit": 3,
+        "post_delay": 500,
+        "next": ["打开心愿绽放时", "查找心愿绽放时入口"]
+    },
+    "打开心愿绽放时": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "roi": [3, 122, 112, 695],
+                "expected": ["愿绽放", "绽放", "绽"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [3, 122, 112, 695],
+                "template": "activity_challenge/wish_home.png",
+                "threshold": 0.85
+            }
+        ],
+        "action": "Click",
+        "next": ["等待心愿绽放时活动主页"]
+    },
+    "等待心愿绽放时活动主页": {
+        "action": "Custom",
+        "custom_action": "click_and_wait_change",
+        "custom_action_param": {
+            "target": [313, 75, 37, 17],
+            "popup_node": "心愿绽放时签到弹窗",
+            "ready_nodes": ["进入心愿绽放时挑战关卡"]
+        },
+        "next": ["进入心愿绽放时挑战关卡"],
+        "focus": {
+            "Node.Action.Failed": "心愿绽放时：活动主页未就绪"
+        }
+    },
+    "心愿绽放时签到弹窗": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "roi": [177, 198, 366, 144],
+                "expected": ["暖暖生日", "生日还有"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [177, 198, 366, 144],
+                "template": "activity_challenge/wish_sign_in.png",
+                "threshold": 0.85
+            }
+        ]
+    },
+    "进入心愿绽放时挑战关卡": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "And",
+                "all_of": [
+                    {
+                        "recognition": "OCR",
+                        "roi": [0, 283, 152, 122],
+                        "expected": ["挑战关卡"],
+                        "model": "ppocr_v6"
+                    },
+                    {
+                        "recognition": "OCR",
+                        "roi": [179, 35, 390, 91],
+                        "expected": ["心愿时刻", "愿时刻", "砰砰", "砰"],
+                        "model": "ppocr_v6"
+                    }
+                ]
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [0, 283, 152, 122],
+                "template": "activity_challenge/wish_challenge.png",
+                "threshold": 0.85
+            }
+        ],
+        "action": "Click",
+        "next": ["限时活动挑战次数用尽", "限时活动批量挑战", "限时活动开始首通"],
+        "timeout": 15000
+    },
+    "限时活动挑战次数用尽": {
+        "recognition": "OCR",
+        "roi": [0, 1226, 297, 54],
+        "expected": ["0/5"],
+        "model": "ppocr_v6",
+        "next": ["返回活动主页"],
+        "focus": {"Node.Action.Succeeded": "限时活动：今日挑战次数已用完"}
+    },
+    "限时活动开始首通": {
+        "recognition": "OCR",
+        "roi": [439, 1109, 281, 171],
+        "expected": ["开始挑战"],
+        "model": "ppocr_v6",
+        "action": "Click",
+        "next": ["限时活动推荐搭配"],
+        "timeout": 30000,
+        "focus": {"Node.Action.Starting": "限时活动：开始首通"}
+    },
+    "限时活动推荐搭配": {
+        "recognition": "OCR",
+        "roi": [439, 1109, 281, 171],
+        "expected": ["推荐搭配"],
+        "model": "ppocr_v6",
+        "action": "Custom",
+        "custom_action": "click_and_wait_change",
+        "custom_action_param": {
+            "compare_roi": [212, 258, 300, 754],
+            "max_retries": 1
+        },
+        "next": ["限时活动代理评选"]
+    },
+    "限时活动代理评选": {
+        "recognition": "OCR",
+        "roi": [0, 1034, 276, 246],
+        "expected": ["代理评选", "理评"],
+        "model": "ppocr_v6",
+        "action": "Click",
+        "next": ["限时活动确认搭配"]
+    },
+    "限时活动确认搭配": {
+        "recognition": "OCR",
+        "roi": [0, 1034, 276, 246],
+        "expected": ["下一步"],
+        "model": "ppocr_v6",
+        "action": "Click",
+        "next": ["限时活动确认影召"],
+        "timeout": 30000
+    },
+    "限时活动确认影召": {
+        "recognition": "OCR",
+        "roi": [0, 946, 720, 334],
+        "expected": ["确定"],
+        "model": "ppocr_v6",
+        "action": "Click",
+        "next": ["限时活动跳过比拼"],
+        "timeout": 120000
+    },
+    "限时活动跳过比拼": {
+        "recognition": "OCR",
+        "roi": [0, 49, 309, 169],
+        "expected": ["跳过"],
+        "model": "ppocr_v6",
+        "action": "Click",
+        "post_delay": 1000,
+        "next": ["限时活动关闭首通结算"]
+    },
+    "限时活动关闭首通结算": {
+        "action": "Custom",
+        "custom_action": "click_and_wait_change",
+        "custom_action_param": {
+            "target": [589, 39, 24, 15],
+            "ready_nodes": ["限时活动挑战次数用尽", "限时活动批量挑战", "限时活动开始首通"],
+            "click_interval": 2000,
+            "timeout": 8000
+        },
+        "next": ["限时活动挑战次数用尽", "限时活动批量挑战", "限时活动开始首通"]
+    },
+    "限时活动批量挑战": {
+        "recognition": "OCR",
+        "roi": [0, 1135, 444, 145],
+        "expected": ["挑战.次"],
+        "model": "ppocr_v6",
+        "index": -1,
+        "action": "Click",
+        "post_delay": 1000,
+        "next": ["限时活动关闭批量结算"],
+        "focus": {"Node.Action.Starting": "限时活动：批量挑战剩余次数"}
+    },
+    "限时活动关闭批量结算": {
+        "action": "Custom",
+        "custom_action": "click_and_wait_change",
+        "custom_action_param": {
+            "target": [589, 39, 24, 15],
+            "ready_nodes": ["限时活动挑战次数用尽"],
+            "click_interval": 2000,
+            "timeout": 8000
+        },
+        "next": ["限时活动挑战次数用尽"]
+    },
+    "返回活动主页": {
+        "recognition": "Or",
+        "any_of": ["点击返回"],
+        "action": "Click",
+        "next": ["已返回活动主页"]
+    },
+    "已返回活动主页": {
+        "recognition": "Or",
+        "any_of": ["进入彻夜乌托邦挑战关卡", "进入心愿绽放时挑战关卡"]
+    }
+}

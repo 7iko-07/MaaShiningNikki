@@ -20,7 +20,8 @@ class UnionShopBuy(CustomAction):
 
     def _image(self, context):
         controller = context.tasker.controller
-        controller.post_screencap().wait()
+        if not controller.post_screencap().wait().succeeded:
+            raise ValueError("联盟商店截图失败")
         return controller.cached_image
 
     def _ocr(self, context, image, roi, expected=None):
@@ -70,8 +71,10 @@ class UnionShopBuy(CustomAction):
     def _buy(self, context, name, requested):
         image = self._image(context)
         result = self._ocr(context, image, [164, 550, 556, 682], [name])
-        if not result or not result.hit:
-            raise ValueError(f"未找到{name}商品")
+        if result is None:
+            raise ValueError("商品识别失败")
+        if not result.hit:
+            return 0, "本页未找到商品"
         box = list(result.best_result.box)
         # 商品卡片中剩余次数位于名称下方；售罄时不尝试打开弹窗。
         stock_text = self._text(context, image, [box[0], box[1] + box[3], min(190, 720 - box[0]), 48])

@@ -689,9 +689,11 @@ class MemoryShopSelectAction(MemoryShopCheckAction):
                     logger.debug(f"memory_shop_select: {shop} label recognition failed")
                     logger.error(f"{shop}：无法识别店铺入口")
                     return False
-                if time.monotonic() >= deadline or context.tasker.stopping:
+                if context.tasker.stopping:
                     return False
                 if result.hit:
+                    if time.monotonic() >= deadline:
+                        return False
                     box = result.box
                     if hasattr(box, "x"):
                         box = [box.x, box.y, box.w, box.h]
