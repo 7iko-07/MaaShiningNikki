@@ -13,6 +13,9 @@ from utils import logger
 from utils.ocr import extract_ocr_text
 
 
+UNRECOGNIZED_RESULT = "未识别到兑换结果"
+
+
 @dataclass
 class RedemptionResult:
     success: bool
@@ -145,7 +148,7 @@ class RedeemRunner:
             if reason:
                 return RedemptionResult(False, reason.strip())
             time.sleep(min(0.1, max(0, deadline - time.monotonic())))
-        return RedemptionResult(False, "未识别到兑换结果")
+        return RedemptionResult(False, UNRECOGNIZED_RESULT)
 
     def close_reward(self):
         self.wait(lambda image: self.hit("兑换码恭喜获得", image), "恭喜获得弹窗")
@@ -183,20 +186,29 @@ class RedeemCodesAction(CustomAction):
             if not codes:
                 logger.info("当前没有可兑换的兑换码")
                 return True
+            started = time.monotonic()
             runner = RedeemRunner(context)
             runner.open()
             all_success = True
+            all_identified = True
             for code in codes:
                 if context.tasker.stopping:
                     return False
                 report(run_id, "running", code=code)
                 result = runner.redeem_one(code)
                 report(run_id, "result", code=code, success=result.success, message=result.message)
-                logger.info(f"兑换码 {code}：{result.message}")
+                message = f"兑换码 {code}：{result.message}"
+                if result.message == UNRECOGNIZED_RESULT:
+                    all_identified = False
+                    logger.error(message)
+                else:
+                    logger.info(message)
                 all_success = all_success and result.success
                 if result.success:
                     runner.close_reward()
             runner.close()
+            if all_identified and not all_success:
+                logger.info(f"任务「兑换码」处理完成，耗时 {time.monotonic() - started:.2f} 秒")
             return all_success
         except Exception as exc:
             logger.debug(f"兑换码任务失败：{exc}")

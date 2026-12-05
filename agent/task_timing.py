@@ -50,5 +50,8 @@ class TaskTimingSink(TaskerEventSink):
         if noti_type == NotificationType.Succeeded:
             result = "结束" if detail.entry == "剧情自动点击任务链入口" else "完成"
             logger.info(f"任务「{name}」{result}，耗时 {elapsed:.2f} 秒")
+        elif detail.entry == "兑换码任务链入口":
+            # 兑换码动作已根据识别结果输出用户提示，框架状态保留在 DEBUG。
+            logger.debug(f"任务「{name}」失败，耗时 {elapsed:.2f} 秒")
         else:
             logger.error(f"任务「{name}」失败，耗时 {elapsed:.2f} 秒")
