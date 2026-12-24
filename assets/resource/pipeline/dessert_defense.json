@@ -1,0 +1,178 @@
+{
+    "甜点防线任务链入口": {
+        "next": ["返回主页查找活动"]
+    },
+    "进入拦截馋喵": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "roi": [405, 910, 300, 135],
+                "template": "dessert_defense/entry.png",
+                "threshold": 0.85
+            },
+            {
+                "recognition": "OCR",
+                "roi": [405, 910, 300, 135],
+                "expected": ["拦截", "馋喵"],
+                "model": "ppocr_v6"
+            }
+        ],
+        "action": "Click",
+        "next": ["甜点防线开始"],
+        "timeout": 10000,
+        "focus": {"Node.PipelineNode.Failed": "甜点防线：未找到开始按钮"}
+    },
+    "甜点防线开始": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "roi": [444, 153, 276, 1050],
+                "template": "dessert_defense/start_button.png",
+                "threshold": 0.85
+            },
+            {
+                "recognition": "OCR",
+                "roi": [444, 153, 276, 1050],
+                "expected": ["开始"],
+                "model": "ppocr_v6"
+            }
+        ],
+        "action": "Click",
+        "next": ["甜点防线结算", "甜点防线拦截猫爪"],
+        "timeout": 10000,
+        "focus": {"Node.PipelineNode.Failed": "甜点防线：等待进入游戏超时"}
+    },
+    "甜点防线拦截猫爪": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "ColorMatch",
+                "roi": [520, 48, 53, 50],
+                "lower": [225, 100, 55],
+                "upper": [255, 175, 151],
+                "count": 200
+            },
+            {
+                "recognition": "Or",
+                "any_of": [
+                    {
+                        "recognition": "TemplateMatch",
+                        "roi": [495, 15, 105, 105],
+                        "template": "dessert_defense/clock.png",
+                        "threshold": 0.85
+                    },
+                    {
+                        "recognition": "OCR",
+                        "roi": [80, 1150, 560, 75],
+                        "expected": ["猫爪", "伸入盘子", "赶走"],
+                        "model": "ppocr_v6"
+                    }
+                ]
+            }
+        ],
+        "action": "Custom",
+        "custom_action": "dessert_defense",
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": ["甜点防线结算", "甜点防线开始"],
+        "timeout": 10000,
+        "focus": {"Node.PipelineNode.Failed": "甜点防线：未找到结算或开始画面"}
+    },
+    "甜点防线结算": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "roi": [200, 365, 320, 130],
+                "template": ["dessert_defense/success.png", "dessert_defense/failure.png"],
+                "threshold": 0.85
+            },
+            {
+                "recognition": "And",
+                "all_of": [
+                    {
+                        "recognition": "ColorMatch",
+                        "roi": [310, 646, 100, 24],
+                        "lower": [248, 180, 192],
+                        "upper": [255, 215, 235],
+                        "count": 900
+                    },
+                    {
+                        "recognition": "OCR",
+                        "roi": [190, 492, 340, 60],
+                        "expected": ["守住", "甜点安全", "退散", "糟糕", "偷吃"],
+                        "model": "ppocr_v6"
+                    }
+                ]
+            }
+        ],
+        "action": "Click",
+        "target": [360, 1050],
+        "next": ["甜点防线开始"],
+        "timeout": 10000,
+        "focus": {"Node.PipelineNode.Failed": "甜点防线：等待返回开始页超时"}
+    },
+    "甜点防线取消按钮": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "roi": [105, 660, 250, 105],
+                "template": "dessert_defense/cancel.png",
+                "threshold": 0.85
+            },
+            {
+                "recognition": "OCR",
+                "roi": [105, 660, 250, 105],
+                "expected": ["取消"],
+                "model": "ppocr_v6"
+            }
+        ]
+    },
+    "甜点防线上限提示": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "roi": [125, 550, 470, 85],
+                "template": "dessert_defense/limit.png",
+                "threshold": 0.85
+            },
+            {
+                "recognition": "OCR",
+                "roi": [125, 550, 470, 85],
+                "expected": ["积分已达", "已达上限", "达上限"],
+                "model": "ppocr_v6"
+            }
+        ]
+    },
+    "甜点防线取消继续": {
+        "recognition": "And",
+        "all_of": ["甜点防线取消按钮", "甜点防线上限提示"],
+        "action": "Click",
+        "next": ["甜点防线完成"],
+        "timeout": 5000,
+        "focus": {"Node.PipelineNode.Failed": "甜点防线：取消后未返回开始页"}
+    },
+    "甜点防线上限弹窗": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "ColorMatch",
+                "roi": [130, 690, 190, 40],
+                "lower": [115, 150, 185],
+                "upper": [175, 210, 245],
+                "count": 1500
+            },
+            "甜点防线取消按钮",
+            "甜点防线上限提示"
+        ]
+    },
+    "甜点防线完成": {
+        "recognition": "Custom",
+        "custom_recognition": "dessert_start_ready",
+        "focus": {"Node.Action.Succeeded": "甜点防线：今日积分已达上限，任务完成"}
+    }
+}

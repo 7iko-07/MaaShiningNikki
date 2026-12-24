@@ -13,6 +13,7 @@ from . import monthly_card
 from . import benefits
 from . import claim_rewards
 from . import card_matching
+from . import dessert_defense
 from . import share_counter
 from . import time_clock_shop_counter
 from . import unending_curtain_counter

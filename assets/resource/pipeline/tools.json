@@ -123,19 +123,81 @@
     "stop": {
 		"action": "StopTask"
 	},
+    "返回主页查找活动": {
+        "action": "Custom",
+        "custom_action": "page_navigate",
+        "custom_action_param": {"target": "主页面"},
+        "next": ["点击活动", "[JumpBack]上划活动条"],
+        "timeout": 0,
+        "focus": {"Node.PipelineNode.Failed": "未在主页面找到活动入口"}
+    },
     "上划活动条": {
-        "recognition": {
-            "type": "DirectHit"
-        },
-        "action": {
-            "type": "Swipe",
-            "param": {
-                "begin": [54, 604],
-                "end": [58, 285,0,0]
-            }
-        },
+        "action": "Swipe",
+        "begin": [54, 604],
+        "end": [58, 285],
         "post_delay": 500,
-        "timeout": 1000
+        "max_hit": 3
+    },
+    "点击活动": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "roi": [0, 200, 129, 600],
+                "expected": ["活动"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [0, 200, 129, 600],
+                "template": "活动.png",
+                "threshold": 0.85
+            }
+        ],
+        "action": "Click",
+        "post_delay": 1000,
+        "next": ["活动中心就绪"],
+        "timeout": 10000,
+        "focus": {"Node.PipelineNode.Failed": "等待活动中心超时"}
+    },
+    "活动中心就绪": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "roi": [180, 40, 340, 85],
+                "template": "activity_center.png",
+                "threshold": 0.85
+            },
+            {
+                "recognition": "OCR",
+                "roi": [180, 40, 340, 85],
+                "expected": ["活动中", "动中心"],
+                "model": "ppocr_v6"
+            }
+        ],
+        "pre_delay": 0,
+        "post_delay": 0,
+        "next": ["点击目标活动", "[JumpBack]左划活动菜单"],
+        "timeout": 0,
+        "focus": {"Node.PipelineNode.Failed": "未在活动中心找到目标活动"}
+    },
+    "点击目标活动": {
+        "recognition": "OCR",
+        "roi": [3, 130, 713, 50],
+        "expected": ["(?!)"],
+        "model": "ppocr_v6",
+        "action": "Click",
+        "timeout": 10000,
+        "focus": {"Node.PipelineNode.Failed": "等待活动页面超时"}
+    },
+    "左划活动菜单": {
+        "action": "Swipe",
+        "begin": [708, 152],
+        "end": [16, 155],
+        "end_hold": 500,
+        "post_delay": 500,
+        "max_hit": 4
     },
     "在阻塞加载页面": {
         "recognition": {

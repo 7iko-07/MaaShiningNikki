@@ -235,9 +235,45 @@
             "description": "自动进入「与暖共舞」，有领奖次数时一键扫荡并关闭奖励弹窗。不会购买次数。\n\n如需自动推进剧情，请先进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
         },
         {
+            "name": "活动：甜点防线",
+            "label": "🧁 活动：甜点防线",
+            "entry": "甜点防线任务链入口",
+            "pipeline_override": {
+                "点击目标活动": {
+                    "recognition": "Or",
+                    "any_of": [
+                        {
+                            "recognition": "OCR",
+                            "roi": [3, 130, 713, 50],
+                            "expected": ["甜点防", "点防线"],
+                            "model": "ppocr_v6"
+                        },
+                        {
+                            "recognition": "TemplateMatch",
+                            "roi": [3, 130, 713, 50],
+                            "template": [
+                                "dessert_defense/tab_unselected.png",
+                                "dessert_defense/tab_selected.png"
+                            ],
+                            "threshold": 0.85
+                        }
+                    ],
+                    "next": ["进入拦截馋喵"]
+                }
+            },
+            "default_check": false,
+            "description": "按当前难度反复挑战「拦截馋喵」，直到今日积分达到上限。失败后自动重试，不限局数。积分奖励请手动领取。"
+        },
+        {
             "name": "翻转印象",
             "label": "🃏 翻转印象",
             "entry": "翻牌小游戏任务链入口",
+            "pipeline_override": {
+                "点击目标活动": {
+                    "expected": ["翻?转印象?"],
+                    "next": ["点击开始挑战-翻转印象"]
+                }
+            },
             "default_check": false,
             "description": "自动进入翻转印象并完成一次大师难度翻牌配对，仅适用于包含该小游戏的活动。",
             "group": ["往期活动"]
@@ -308,6 +344,7 @@
                 {"name": "联盟兑换幻之券", "enabled": true, "group": []},
                 {"name": "每周礼包", "enabled": true, "group": []},
                 {"name": "活动：舞力无限", "enabled": false, "group": []},
+                {"name": "活动：甜点防线", "enabled": false, "group": []},
                 {"name": "翻转印象", "enabled": false, "group": ["往期活动"]},
                 {"name": "入夜派对", "enabled": true, "group": ["辅助工具"]},
                 {"name": "兑换码", "enabled": true, "group": ["辅助工具"]},
