@@ -228,18 +228,11 @@
             "description": "领取每周礼包，建议每周运行一次。"
         },
         {
-            "name": "活动：彻夜乌托邦",
-            "label": "🎵 活动：彻夜乌托邦",
-            "entry": "彻夜乌托邦任务链入口",
+            "name": "活动：舞力无限",
+            "label": "🎧 活动：舞力无限",
+            "entry": "舞力无限任务链入口",
             "default_check": false,
-            "description": "自动完成挑战关卡首通，并批量完成剩余挑战次数。\n\n如需自动推进剧情，请先进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
-        },
-        {
-            "name": "活动：心愿绽放时",
-            "label": "🎂 活动：心愿绽放时",
-            "entry": "心愿绽放时任务链入口",
-            "default_check": false,
-            "description": "自动完成挑战关卡首通，并批量完成剩余挑战次数。\n\n如需自动推进剧情，请先进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
+            "description": "自动进入「与暖共舞」，有领奖次数时一键扫荡并关闭奖励弹窗。不会购买次数。\n\n如需自动推进剧情，请先进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
         },
         {
             "name": "翻转印象",
@@ -314,8 +307,7 @@
                 {"name": "回忆小铺", "enabled": true, "group": []},
                 {"name": "联盟兑换幻之券", "enabled": true, "group": []},
                 {"name": "每周礼包", "enabled": true, "group": []},
-                {"name": "活动：彻夜乌托邦", "enabled": false, "group": []},
-                {"name": "活动：心愿绽放时", "enabled": false, "group": []},
+                {"name": "活动：舞力无限", "enabled": false, "group": []},
                 {"name": "翻转印象", "enabled": false, "group": ["往期活动"]},
                 {"name": "入夜派对", "enabled": true, "group": ["辅助工具"]},
                 {"name": "兑换码", "enabled": true, "group": ["辅助工具"]},

@@ -1,4 +1,4 @@
-"""活动签到弹窗的条件点击、就绪交接和累计超时。"""
+"""舞力无限扫荡奖励的条件点击、就绪交接和累计超时。"""
 
 import importlib.util
 import json
@@ -19,12 +19,12 @@ spec = importlib.util.spec_from_file_location(
 click_module = importlib.util.module_from_spec(spec)
 with patch.object(AgentServer, "register_custom_action", return_value=True):
     spec.loader.exec_module(click_module)
-PIPELINE = json.loads((ROOT / "assets/resource/pipeline/activity_challenge.json").read_text(encoding="utf-8"))
+PIPELINE = json.loads((ROOT / "assets/resource/pipeline/dance_infinity.json").read_text(encoding="utf-8"))
 
 
-class ActivityPopupChecks:
+class DanceRewardPopupTests(unittest.TestCase):
     def setUp(self):
-        self.wait_node = f"等待{self.activity}活动主页"
+        self.wait_node = "关闭舞力无限扫荡奖励"
         self.params = PIPELINE[self.wait_node]["custom_action_param"]
         self.now = 0.0
         self.context = Mock()
@@ -57,7 +57,7 @@ class ActivityPopupChecks:
         return SimpleNamespace(hit=self.ready(node))
 
     def click(self, x, y):
-        self.assertEqual((x, y), self.close_point)
+        self.assertEqual((x, y), (354, 856))
         self.click_times.append(self.now)
         return Mock(wait=Mock(return_value=SimpleNamespace(succeeded=True)))
 
@@ -136,16 +136,6 @@ class ActivityPopupChecks:
         self.probe.run_recognition.side_effect = slow_recognition
         self.assertFalse(self.run_action())
         self.controller.post_click.assert_not_called()
-
-
-class UtopiaActivityPopupTests(ActivityPopupChecks, unittest.TestCase):
-    activity = "彻夜乌托邦"
-    close_point = (358, 75)
-
-
-class WishActivityPopupTests(ActivityPopupChecks, unittest.TestCase):
-    activity = "心愿绽放时"
-    close_point = (331, 83)
 
 
 if __name__ == "__main__":

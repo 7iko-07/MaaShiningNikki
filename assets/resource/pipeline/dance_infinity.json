@@ -1,0 +1,116 @@
+{
+    "舞力无限任务链入口": {
+        "action": "Custom",
+        "custom_action": "page_navigate",
+        "custom_action_param": {"target": "主页面"},
+        "next": ["打开舞力无限", "查找舞力无限入口"]
+    },
+    "查找舞力无限入口": {
+        "action": "Swipe",
+        "begin": [54, 604],
+        "end": [58, 285],
+        "max_hit": 3,
+        "post_delay": 500,
+        "next": ["打开舞力无限", "查找舞力无限入口"]
+    },
+    "打开舞力无限": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "roi": [3, 122, 112, 695],
+                "expected": ["舞力无", "舞力", "力无限"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [3, 122, 112, 695],
+                "template": "dance_infinity/home_icon.png",
+                "threshold": 0.85
+            }
+        ],
+        "action": "Click",
+        "next": ["进入与暖共舞"]
+    },
+    "进入与暖共舞": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "roi": [450, 840, 270, 148],
+                "expected": ["与暖共", "暖共", "与暖"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [450, 840, 270, 148],
+                "template": "dance_infinity/dance_entry.png",
+                "threshold": 0.85
+            }
+        ],
+        "action": "Click",
+        "next": ["关闭舞力无限扫荡奖励", "舞力无限领奖次数用尽", "舞力无限一键扫荡"]
+    },
+    "舞力无限领奖次数用尽": {
+        "recognition": "OCR",
+        "roi": [628, 1216, 48, 44],
+        "expected": ["^0\\s*/\\s*1$"],
+        "model": "ppocr_v6",
+        "focus": {"Node.Action.Succeeded": "舞力无限：今日领奖次数已用完"}
+    },
+    "舞力无限一键扫荡": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "Or",
+                "any_of": [
+                    {
+                        "recognition": "OCR",
+                        "roi": [534, 1142, 186, 79],
+                        "expected": ["键扫荡", "扫荡", "键扫"],
+                        "model": "ppocr_v6"
+                    },
+                    {
+                        "recognition": "TemplateMatch",
+                        "roi": [534, 1142, 186, 79],
+                        "template": "dance_infinity/quick_sweep.png",
+                        "threshold": 0.85
+                    }
+                ]
+            },
+            {
+                "recognition": "OCR",
+                "roi": [628, 1216, 48, 44],
+                "expected": ["^1\\s*/\\s*1$"],
+                "model": "ppocr_v6"
+            }
+        ],
+        "action": "Click",
+        "next": ["关闭舞力无限扫荡奖励"]
+    },
+    "关闭舞力无限扫荡奖励": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "roi": [181, 395, 358, 95],
+                "expected": ["恭喜获", "喜获", "恭喜"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [181, 395, 358, 95],
+                "template": "dance_infinity/reward_title.png",
+                "threshold": 0.85
+            }
+        ],
+        "action": "Custom",
+        "custom_action": "click_and_wait_change",
+        "custom_action_param": {
+            "target": [354, 856],
+            "popup_node": "关闭舞力无限扫荡奖励",
+            "ready_nodes": ["舞力无限领奖次数用尽"]
+        },
+        "focus": {"Node.Action.Succeeded": "舞力无限：已领取扫荡奖励"}
+    }
+}
