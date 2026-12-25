@@ -1,4 +1,5 @@
 import fnmatch
+import hashlib
 import http.client
 import io
 import json
@@ -247,18 +248,19 @@ class IncrementalUpdateTests(unittest.TestCase):
             package.writestr("update-index.json", json.dumps(index))
             package.writestr(name, json.dumps(manifests[name]))
         content = buffer.getvalue()
-        import hashlib
         artifact = {"id": 1, "name": updates.metadata_artifact_name("v1"), "expired": False,
                     "digest": "sha256:" + hashlib.sha256(content).hexdigest(),
                     "workflow_run": {"id": 42, "head_sha": "commit"}}
         workflow = {"status": "completed", "conclusion": "success", "event": "push", "head_branch": "v1",
                     "head_sha": "commit", "path": ".github/workflows/install.yml", "head_repository": {"full_name": "owner/repo"}}
 
+        artifacts = [artifact]
+
         def fake_request(url, token, **kwargs):
             if "/git/ref/tags/" in url:
                 value = {"object": {"type": "commit", "sha": "commit"}}
             elif "/actions/artifacts?" in url:
-                value = {"artifacts": [artifact]}
+                value = {"artifacts": artifacts}
             else:
                 value = workflow
             return io.BytesIO(json.dumps(value).encode())
@@ -268,11 +270,33 @@ class IncrementalUpdateTests(unittest.TestCase):
             opener.return_value.open.side_effect = lambda *args, **kwargs: io.BytesIO(content)
             self.assertEqual(updates.actions_baseline("owner/repo", "v1", "token", self.root), manifests)
             workflow["conclusion"] = "failure"
-            self.assertEqual(updates.actions_baseline("owner/repo", "v1", "token", self.root), {})
-            workflow["conclusion"] = "success"
+            self.assertEqual(updates.actions_baseline("owner/repo", "v1", "token", self.root), manifests)
+            for invalid in ({"conclusion": "cancelled"}, {"status": "in_progress"}, {"event": "pull_request"},
+                            {"head_branch": "other"}, {"head_sha": "other"}, {"path": "other.yml"},
+                            {"head_repository": {"full_name": "other/repo"}}):
+                with self.subTest(invalid=invalid), patch.dict(workflow, invalid):
+                    self.assertEqual(updates.actions_baseline("owner/repo", "v1", "token", self.root), {})
+            with patch.dict(artifact["workflow_run"], id=43):
+                self.assertEqual(updates.actions_baseline("owner/repo", "v1", "token", self.root), {})
             artifact["digest"] = "sha256:" + "0" * 64
-            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
-                updates.actions_baseline("owner/repo", "v1", "token", self.root)
+            self.assertEqual(updates.actions_baseline("owner/repo", "v1", "token", self.root), {})
+
+            # A newer macOS run and a damaged retry must not hide the original main run.
+            mac_name = updates.manifest_asset_name("MaaShiningNikki-macos-aarch64-v1.zip")
+            mac_manifest = {**manifests[name], "platform": "macos-aarch64"}
+            index["source"]["runId"] = "44"
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as package:
+                package.writestr("update-index.json", json.dumps(index))
+                package.writestr(mac_name, json.dumps(mac_manifest))
+            mac = buffer.getvalue()
+            artifacts.extend([{**artifact, "id": 2, "workflow_run": {"id": 44, "head_sha": "commit"},
+                               "digest": "sha256:" + hashlib.sha256(mac).hexdigest()},
+                              {**artifact, "id": 3, "digest": "sha256:" + hashlib.sha256(content).hexdigest()}])
+            workflow["event"] = "workflow_dispatch"
+            opener.return_value.open.side_effect = [io.BytesIO(data) for data in (content, mac, content)]
+            self.assertEqual(updates.actions_baseline("owner/repo", "v1", "token", self.root),
+                             {**manifests, mac_name: mac_manifest})
 
     def test_history_unavailable_still_publishes_full_package(self):
         archive = self.archive("MaaShiningNikki-win-x86_64-v2.zip", {"resource/test.json": "data"})
@@ -285,19 +309,60 @@ class IncrementalUpdateTests(unittest.TestCase):
 
     def test_rerun_download_filter_excludes_previous_incremental_outputs(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/install.yml").read_text(encoding="utf-8")
-        download = workflow.split("      - uses: actions/download-artifact@v8\n", 1)[1].split("\n      - ", 1)[0]
-        pattern = next(line.split("pattern:", 1)[1].strip().strip("\"'")
-                       for line in download.splitlines() if "pattern:" in line)
+        download = workflow.split("steps: &release_steps", 1)[1].split("path: release-assets", 1)[0]
+        pattern = next(line for line in download.splitlines() if "pattern:" in line)
+        self.assertIn("inputs.macos_from && 'MaaShiningNikki-macos-*' || 'MaaShiningNikki-{win,linux}-*'", pattern)
+        mac, main = pattern.split("'")[1::2]
         platforms = ["MaaShiningNikki-win-x86_64", "MaaShiningNikki-linux-x86_64", "MaaShiningNikki-macos-aarch64"]
         # A previous attempt's metadata/payloads coexist with the build inputs.
-        available = [*platforms, updates.metadata_artifact_name("v2"), "delta-" + "a" * 24]
-        selected = fnmatch.filter(available, pattern)
-        self.assertEqual(selected, platforms)
-        for name in selected:
-            self.archive(name + "-v2.zip", {"agent/main.py": "script"})
-        with patch.object(updates, "request", return_value=io.BytesIO(b"[]")):
-            updates.generate(self.root, "owner/repo", "v2", 3, "", self.root / "actions")
-        self.assertEqual({path.name for path in self.root.glob("*.zip")}, {name + "-v2.zip" for name in platforms})
+        available = [*platforms, "build-versions", updates.metadata_artifact_name("v2"), "delta-" + "a" * 24]
+        self.assertEqual(fnmatch.filter(available, mac), platforms[2:])
+        self.assertEqual([name for os in ("win", "linux")
+                          for name in fnmatch.filter(available, main.replace("{win,linux}", os))], platforms[:2])
+
+    def test_macos_retry_keeps_main_packages_index_and_checksums(self):
+        shared = bytes(range(256)) * 4096
+        old = self.archive("old.zip", {"same": shared, "change": "old"}).read_bytes()
+        platforms = [f"{os}-{arch}" for os in ("win", "linux", "macos") for arch in ("x86_64", "aarch64")]
+        history = [{"draft": False, "tag_name": "v1", "assets": [
+            {"name": f"MaaShiningNikki-{platform}-v1.zip"} for platform in platforms]}]
+        release = {"draft": False, "tag_name": "v2", "assets": []}
+
+        def build(run, targets, change, append=False):
+            assets = self.root / change
+            assets.mkdir()
+            for platform in targets:
+                self.archive(f"{change}/MaaShiningNikki-{platform}-v2.zip", {"same": shared, "change": change})
+            actions = assets / "actions"
+            with patch.dict("os.environ", {"GITHUB_RUN_ID": run, "GITHUB_SHA": "commit"}), \
+                    patch.object(updates, "request", side_effect=lambda url, *args, **kwargs: io.BytesIO(
+                        json.dumps(release if "/releases/tags/v2" in url else history).encode())), \
+                    patch.object(updates, "actions_baseline", return_value={}), \
+                    patch.object(updates, "download", side_effect=lambda asset, path, token: path.write_bytes(old)):
+                updates.generate(assets, "owner/repo", "v2", 3, "token", actions, append_macos=append)
+            index = json.loads((actions / "metadata/update-index.json").read_text())
+            self.assertEqual(index["source"]["runId"], run)
+            self.assertCountEqual([d["platform"] for d in index["deltas"]], targets)
+            for delta in index["deltas"]:
+                self.assertEqual(updates.file_hash(assets / delta["fullAsset"]), delta["fullSha256"])
+                self.assertEqual(updates.file_hash(actions / "deltas" / delta["asset"]), delta["sha256"])
+            return assets
+
+        main = build("42", platforms[:4], "main")
+        original = {p: updates.file_hash(p) for p in main.rglob("*") if p.is_file()}
+        previous = main
+        for change in ("mac", "retry"):
+            release["assets"].extend({"name": p.name, "state": "uploaded", "digest": "sha256:" + updates.file_hash(p)}
+                                     for p in previous.glob("*.zip"))
+            mac = build("43", platforms[4:], change, append=True)
+            self.assertCountEqual((mac / "checksums.sha256").read_text().splitlines(),
+                                  [f"{updates.file_hash(p)}  {p.name}" for root in (main, mac) for p in root.glob("*.zip")])
+            self.assertEqual({p: updates.file_hash(p) for p in original}, original)
+            previous = mac
+        release["assets"][0]["digest"] = None
+        with patch.object(updates, "request", return_value=io.BytesIO(json.dumps(release).encode())), \
+                self.assertRaisesRegex(ValueError, "SHA-256"):
+            updates.main_package_checksums("owner/repo", "v2", "token")
 
     def test_history_list_body_timeout_still_publishes_full_package(self):
         archive = self.archive("MaaShiningNikki-win-x86_64-v2.zip", {"agent/main.py": "script"})

@@ -1,4 +1,4 @@
-"""舞力无限扫荡奖励的条件点击、就绪交接和累计超时。"""
+"""活动扫荡、积分奖励的条件点击、就绪交接和累计超时。"""
 
 import importlib.util
 import json
@@ -20,11 +20,14 @@ click_module = importlib.util.module_from_spec(spec)
 with patch.object(AgentServer, "register_custom_action", return_value=True):
     spec.loader.exec_module(click_module)
 PIPELINE = json.loads((ROOT / "assets/resource/pipeline/dance_infinity.json").read_text(encoding="utf-8"))
+TOOLS = json.loads((ROOT / "assets/resource/pipeline/tools.json").read_text(encoding="utf-8"))
+DESSERT = json.loads((ROOT / "assets/resource/pipeline/dessert_defense.json").read_text(encoding="utf-8"))
 
 
-class DanceRewardPopupTests(unittest.TestCase):
+class ActivityPopupTests(unittest.TestCase):
     def setUp(self):
         self.wait_node = "关闭舞力无限扫荡奖励"
+        self.target = (354, 856)
         self.params = PIPELINE[self.wait_node]["custom_action_param"]
         self.now = 0.0
         self.context = Mock()
@@ -57,7 +60,7 @@ class DanceRewardPopupTests(unittest.TestCase):
         return SimpleNamespace(hit=self.ready(node))
 
     def click(self, x, y):
-        self.assertEqual((x, y), (354, 856))
+        self.assertEqual((x, y), self.target)
         self.click_times.append(self.now)
         return Mock(wait=Mock(return_value=SimpleNamespace(succeeded=True)))
 
@@ -65,6 +68,35 @@ class DanceRewardPopupTests(unittest.TestCase):
         return click_module.ClickAndWaitChangeAction().run(self.context, SimpleNamespace(
             custom_action_param=json.dumps(self.params), node_name=self.wait_node,
         ))
+
+    def test_both_activities_return_after_daily_limit(self):
+        self.assertIn("甜点防线取消继续", DESSERT["甜点防线开始"]["next"])
+        self.assertEqual(DESSERT["甜点防线取消继续"]["next"], ["甜点防线完成"])
+        for node in (DESSERT["甜点防线完成"], PIPELINE["舞力无限领奖次数用尽"], PIPELINE[self.wait_node]):
+            self.assertEqual(node["next"], ["返回活动积分页"])
+        self.assertEqual(TOOLS["返回活动积分页"]["next"], ["领取活动积分奖励", "活动积分页就绪"])
+        claim = TOOLS["领取活动积分奖励"]
+        self.assertIn("活动积分页就绪", claim["all_of"])
+        self.assertEqual(claim["next"], ["关闭活动积分奖励"])
+        self.assertNotIn("next", TOOLS["活动积分页就绪"])
+
+    def test_points_close_only_visible_popups_and_wait_through_animation_gap(self):
+        self.wait_node = "关闭活动积分奖励"
+        self.params = TOOLS[self.wait_node]["custom_action_param"]
+        self.target = (670, 640)
+        for animation in (False, True):
+            with self.subTest(animation=animation):
+                self.now = 0
+                self.click_times.clear()
+                self.popup = lambda: not self.click_times or (
+                    animation and len(self.click_times) == 1 and self.now >= 1
+                )
+                self.ready = lambda node: node == "活动积分页就绪" and self.now >= 2
+                self.assertTrue(self.run_action())
+                self.assertEqual(len(self.click_times), 2 if animation else 1)
+                self.assertGreaterEqual(self.now, 2)
+                if animation:
+                    self.assertGreaterEqual(self.click_times[1], 1)
 
     def test_no_popup_and_ready_page_does_not_click_blank(self):
         self.assertTrue(self.run_action())

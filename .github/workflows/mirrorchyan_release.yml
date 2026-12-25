@@ -4,19 +4,22 @@ on:
   workflow_dispatch:
     inputs:
       tag:
+        type: string
         default: ''
         required: false
-#   release:
-#     types: [released]
+      platforms:
+        type: choice
+        description: 同步平台
+        options: [all, win-linux, macos]
 
 jobs:
   mirrorchyan:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     if: ${{ github.repository_owner == '7iko-07' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [win, macos, linux]
+        os: ${{ fromJSON(inputs.platforms == 'macos' && '["macos"]' || inputs.platforms == 'win-linux' && '["win","linux"]' || '["win","linux","macos"]') }}
         arch: [aarch64, x86_64]
     steps:
       - uses: MirrorChyan/uploading-action@v1

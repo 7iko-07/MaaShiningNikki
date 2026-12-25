@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
+        type: string
         default: ''
         required: false
   release:
@@ -11,7 +12,7 @@ on:
 
 jobs:
   mirrorchyan:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     if: ${{ github.repository_owner == '7iko-07' }}
     steps:
       - id: uploading

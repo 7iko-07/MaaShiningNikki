@@ -6,8 +6,8 @@
     "license": "MIT",
     "welcome": "# 公告\n\n**闪现吧暖暖不会修改任何游戏数据，仅通过视觉算法与模拟键鼠运行，理论上不会被封号。**\n\n**但本质仍属于第三方程序，有被检测到的风险，后果请自行承担**",
     "github": "https://github.com/7iko-07/MaaShiningNikki",
-    "version": "v0.0.21-nightly.20261204",
-    "title": "闪现吧暖暖v0.0.21#12.04 - 暖暖生日#12.06",
+    "version": "v0.0.22-nightly.20261225",
+    "title": "闪现吧暖暖v0.0.22#12.25 - 盛开到荼靡#12.21",
     "icon": "logo.ico",
     "mirrorchyan_rid": "MaaShiningNikki",
     "mirrorchyan_multiplatform": true,
@@ -232,7 +232,7 @@
             "label": "🎧 活动：舞力无限",
             "entry": "舞力无限任务链入口",
             "default_check": false,
-            "description": "自动进入「与暖共舞」，有领奖次数时一键扫荡并关闭奖励弹窗。不会购买次数。\n\n如需自动推进剧情，请先进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
+            "description": "自动扫荡「与暖共舞」，之后领取积分奖励。\n\n如需自动推进剧情，请先进入剧情页面，再使用「[size:14][color:red][b]添加任务 → 辅助工具 → 剧情自动点击[/b][/color][/size]」。"
         },
         {
             "name": "活动：甜点防线",
@@ -262,7 +262,7 @@
                 }
             },
             "default_check": false,
-            "description": "按当前难度反复挑战「拦截馋喵」，直到今日积分达到上限。失败后自动重试，不限局数。积分奖励请手动领取。"
+            "description": "反复挑战「拦截馋喵」直到达到上限，之后领取积分奖励。"
         },
         {
             "name": "翻转印象",

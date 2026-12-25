@@ -193,6 +193,30 @@ class StripAuthorizationRedirect(urllib.request.HTTPRedirectHandler):
         return redirected
 
 
+def read_actions_metadata(api: str, repository: str, version: str, sha: str, artifact: dict,
+                          token: str, path: Path) -> dict:
+    # urllib normally retains Authorization across redirects. Strip it
+    # before following the temporary storage URL returned by GitHub.
+    opener = urllib.request.build_opener(StripAuthorizationRedirect())
+    req = urllib.request.Request(f"{api}/actions/artifacts/{artifact['id']}/zip", headers={
+        "User-Agent": "MFA-incremental-release", "Authorization": f"Bearer {token}"})
+    with opener.open(req, timeout=120) as response, path.open("wb") as output:
+        while chunk := response.read(1024 * 1024):
+            output.write(chunk)
+    digest = artifact.get("digest") or ""
+    if digest.startswith("sha256:") and file_hash(path) != digest[7:]:
+        raise ValueError("Actions metadata checksum mismatch")
+    with zipfile.ZipFile(path) as package:
+        index = json.loads(package.read("update-index.json"))
+        source = index.get("source", {})
+        if (index.get("schema") != 1 or index.get("version") != version
+                or source.get("repository", "").lower() != repository.lower()
+                or source.get("headSha") != sha or source.get("runId") != str(artifact["workflow_run"]["id"])):
+            raise ValueError("Actions metadata does not match release")
+        return {entry.filename: json.loads(package.read(entry)) for entry in package.infolist()
+                if re.fullmatch(r"manifest-[0-9a-f]{24}\.json", entry.filename)}
+
+
 def actions_baseline(repository: str, version: str, token: str, cache: Path) -> dict:
     """Read small historical manifests from Actions; callers can use the full ZIP if unavailable."""
     if not token:
@@ -210,6 +234,7 @@ def actions_baseline(repository: str, version: str, token: str, cache: Path) -> 
     if target["type"] != "commit":
         raise ValueError("Release tag nesting exceeded")
     name = metadata_artifact_name(version)
+    manifests = {}
     page = 1
     while True:
         with request(f"{api}/actions/artifacts?name={name}&per_page=100&page={page}", token, api=True) as response:
@@ -220,35 +245,23 @@ def actions_baseline(repository: str, version: str, token: str, cache: Path) -> 
                 continue
             with request(f"{api}/actions/runs/{run['id']}", token, api=True) as response:
                 workflow = json.load(response)
-            if (workflow.get("status") != "completed" or workflow.get("conclusion") != "success"
+            if (workflow.get("status") != "completed" or workflow.get("conclusion") not in {"success", "failure"}
                     or workflow.get("event") not in {"push", "workflow_dispatch"}
                     or workflow.get("head_branch") != version or workflow.get("head_sha") != target["sha"]
                     or workflow.get("path", "").split("@")[0] != ".github/workflows/install.yml"
                     or workflow.get("head_repository", {}).get("full_name", "").lower() != repository.lower()):
                 continue
-            path = cache / f"{name}.zip"
-            # urllib normally retains Authorization across redirects. Strip it
-            # before following the temporary storage URL returned by GitHub.
-            opener = urllib.request.build_opener(StripAuthorizationRedirect())
-            req = urllib.request.Request(f"{api}/actions/artifacts/{artifact['id']}/zip", headers={
-                "User-Agent": "MFA-incremental-release", "Authorization": f"Bearer {token}"})
-            with opener.open(req, timeout=120) as response, path.open("wb") as output:
-                while chunk := response.read(1024 * 1024):
-                    output.write(chunk)
-            digest = artifact.get("digest") or ""
-            if digest.startswith("sha256:") and file_hash(path) != digest[7:]:
-                raise ValueError("Actions metadata checksum mismatch")
-            with zipfile.ZipFile(path) as package:
-                index = json.loads(package.read("update-index.json"))
-                source = index.get("source", {})
-                if (index.get("schema") != 1 or index.get("version") != version
-                        or source.get("repository", "").lower() != repository.lower()
-                        or source.get("headSha") != target["sha"] or source.get("runId") != str(run["id"])):
-                    raise ValueError("Actions metadata does not match release")
-                return {entry.filename: json.loads(package.read(entry)) for entry in package.infolist()
-                        if re.fullmatch(r"manifest-[0-9a-f]{24}\.json", entry.filename)}
+            try:
+                found = read_actions_metadata(api, repository, version, target["sha"], artifact,
+                                              token, cache / f"{name}.zip")
+            except (ValueError, KeyError, zipfile.BadZipFile) as error:
+                print(f"::warning::Skipping Actions metadata {artifact['id']}: {error}")
+                continue
+            # Main and macOS runs publish separate indexes under the same name.
+            for filename, manifest in found.items():
+                manifests.setdefault(filename, manifest)
         if len(artifacts) < 100:
-            return {}
+            return manifests
         page += 1
 
 
@@ -259,8 +272,28 @@ def package_identity(name: str) -> tuple[str, str]:
     return name.split("-", 1)[0], f"{match[1]}-{match[2]}"
 
 
+def main_package_checksums(repository: str, version: str, token: str) -> dict[str, str]:
+    # Rebuild from the published ZIPs even if a previous upload of checksums.sha256 failed.
+    tag = urllib.parse.quote(version, safe="")
+    with request(f"https://api.github.com/repos/{repository}/releases/tags/{tag}", token, api=True) as response:
+        release = json.load(response)
+    if release["draft"] or release["tag_name"] != version:
+        raise ValueError("Expected the published release for this tag")
+    digests = {a["name"]: a.get("digest") for a in release["assets"] if a["state"] == "uploaded"}
+    checksums = {}
+    for platform in ("win", "linux"):
+        for arch in ("x86_64", "aarch64"):
+            name = f"MaaShiningNikki-{platform}-{arch}-{version}.zip"
+            digest = digests.get(name) or ""
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                raise ValueError(f"Missing release package or SHA-256: {name}")
+            checksums[name] = digest[7:]
+    return checksums
+
+
 def generate(assets: Path, repository: str, version: str, history: int, token: str,
-             artifacts: Path | None = None, history_timeout: float = 600) -> dict:
+             artifacts: Path | None = None, history_timeout: float = 600, *, append_macos: bool = False) -> dict:
+    checksums = main_package_checksums(repository, version, token) if append_macos else {}
     metadata = artifacts / "metadata" if artifacts is not None else assets
     deltas = artifacts / "deltas" if artifacts is not None else assets
     metadata.mkdir(parents=True, exist_ok=True)
@@ -297,7 +330,7 @@ def generate(assets: Path, repository: str, version: str, history: int, token: s
             package.writestr(MANIFEST, json.dumps(new, ensure_ascii=False, indent=2))
         (metadata / manifest_asset_name(archive.name)).write_text(
             json.dumps(new, ensure_ascii=False, indent=2), encoding="utf-8")
-        full_hash = file_hash(archive)
+        full_hash = checksums[archive.name] = file_hash(archive)
         for release in releases:
             if budget.remaining <= 0:
                 break
@@ -355,10 +388,12 @@ def generate(assets: Path, repository: str, version: str, history: int, token: s
                 # Historical packages are optional; a failed baseline never blocks the full release.
                 print(f"::warning::Skipping baseline {release['tag_name']} {platform}: {error}")
     (metadata / "update-index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    for path in assets.iterdir():
+        if path.is_file() and path.name != "checksums.sha256" and path.name not in checksums:
+            checksums[path.name] = file_hash(path)
     with (assets / "checksums.sha256").open("w", encoding="utf-8") as output:
-        for path in sorted(assets.iterdir()):
-            if path.is_file() and path.name != "checksums.sha256":
-                output.write(f"{file_hash(path)}  {path.name}\n")
+        for name, digest in sorted(checksums.items()):
+            output.write(f"{digest}  {name}\n")
     return index
 
 
@@ -369,6 +404,7 @@ if __name__ == "__main__":
     parser.add_argument("--version", required=True)
     parser.add_argument("--history", type=int, default=3)
     parser.add_argument("--artifacts", type=Path, help="Store incremental packages and metadata outside Release assets")
+    parser.add_argument("--append-macos", action="store_true", help="Include the published Windows and Linux checksums")
     args = parser.parse_args()
     generate(args.assets.resolve(), args.repository, args.version, args.history, os.getenv("GITHUB_TOKEN", ""),
-             args.artifacts.resolve() if args.artifacts else None)
+             args.artifacts.resolve() if args.artifacts else None, append_macos=args.append_macos)

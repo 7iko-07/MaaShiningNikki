@@ -16,7 +16,9 @@ from configure import configure_ocr_model
 
 
 working_dir = Path(__file__).parent.parent.resolve()
-install_path = working_dir / Path("install")
+# 本地构建先写入临时目录，CI 仍使用默认路径。
+install_path = Path(sys.argv[4]) if len(sys.argv) > 4 else working_dir / "install"
+deps_path = Path(sys.argv[5]) if len(sys.argv) > 5 else working_dir / "deps"
 version = len(sys.argv) > 1 and sys.argv[1] or "v0.0.1"
 
 # the first parameter is self name
@@ -63,25 +65,25 @@ def get_dotnet_platform_tag():
 
 
 def install_deps():
-    if not (working_dir / "deps" / "bin").exists():
+    if not (deps_path / "bin").exists():
         print('Please download the MaaFramework to "deps" first.')
         print('请先下载 MaaFramework 到 "deps"。')
         sys.exit(1)
 
     if os_name == "android":
         shutil.copytree(
-            working_dir / "deps" / "bin",
+            deps_path / "bin",
             install_path,
             dirs_exist_ok=True,
         )
         shutil.copytree(
-            working_dir / "deps" / "share" / "MaaAgentBinary",
+            deps_path / "share" / "MaaAgentBinary",
             install_path / "MaaAgentBinary",
             dirs_exist_ok=True,
         )
     else:
         shutil.copytree(
-            working_dir / "deps" / "bin",
+            deps_path / "bin",
             install_path / "runtimes" / get_dotnet_platform_tag() / "native",
             ignore=shutil.ignore_patterns(
                 "*MaaDbgControlUnit*",
@@ -95,7 +97,7 @@ def install_deps():
             dirs_exist_ok=True,
         )
         shutil.copytree(
-            working_dir / "deps" / "share" / "MaaAgentBinary",
+            deps_path / "share" / "MaaAgentBinary",
             install_path / "libs" / "MaaAgentBinary",
             dirs_exist_ok=True,
         )
@@ -105,7 +107,7 @@ def install_deps():
             duplicate.resolve().relative_to(install_path.resolve())
             shutil.rmtree(duplicate)
         shutil.copytree(
-            working_dir / "deps" / "bin" / "plugins",
+            deps_path / "bin" / "plugins",
             install_path / "plugins" / get_dotnet_platform_tag(),
             dirs_exist_ok=True,
         )

@@ -1,4 +1,5 @@
 name: install
+run-name: ${{ inputs.macos_from && format('macOS · {0} · 主运行 {1}', github.ref_name, inputs.macos_from) || '' }}
 
 on:
   push:
@@ -20,6 +21,10 @@ on:
       - "requirements.txt"
       - "tools/ci/**"
   workflow_dispatch:
+    inputs:
+      macos_from:
+        description: "仅补发 macOS 时填写主发布运行 ID，常规构建留空"
+        type: string
 
 permissions:
   contents: write
@@ -44,18 +49,57 @@ jobs:
           if not notes.is_file() or not notes.read_text(encoding="utf-8-sig").strip():
               raise SystemExit(f"请先填写更新公告：{notes}")
           PY
-      - name: Resolve MaaFramework release once for all platforms
-        id: maafw
+      - name: Restore pinned versions for macOS and release reruns
+        if: inputs.macos_from || (github.run_attempt > 1 && startsWith(github.ref, 'refs/tags/v'))
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.macos_from || github.run_id }}
+          pattern: build-versions
+          path: ${{ runner.temp }}/pinned
+          merge-multiple: true
+      - name: Resolve MFAAvalonia and MaaFramework once for all platforms
+        id: versions
         uses: actions/github-script@v8
+        env:
+          MACOS_FROM: ${{ inputs.macos_from }}
         with:
           script: |
-            const { data } = await github.rest.repos.getLatestRelease({
-              owner: 'MaaXYZ', repo: 'MaaFramework'
-            });
-            if (!/^v?\d+\.\d+\.\d+$/.test(data.tag_name)) {
-              throw new Error(`Unsupported MaaFramework release: ${data.tag_name}`);
+            const fs = require('node:fs');
+            const file = process.env.RUNNER_TEMP + '/pinned/build-versions.json';
+            const source = process.env.MACOS_FROM;
+            let versions;
+            if (source || fs.existsSync(file)) {
+              versions = JSON.parse(fs.readFileSync(file, 'utf8'));
+              if (!context.ref.startsWith('refs/tags/v') || versions.ref !== context.ref ||
+                  versions.sha !== context.sha || versions.run !== (source || process.env.GITHUB_RUN_ID)) {
+                throw new Error('Build versions do not match this release');
+              }
+            } else {
+              const latest = async (owner, repo) =>
+                (await github.rest.repos.getLatestRelease({owner, repo})).data.tag_name;
+              versions = {
+                ref: context.ref, sha: context.sha, run: process.env.GITHUB_RUN_ID,
+                mfa: await latest('7iko-07', 'MFAAvalonia'),
+                maafw: await latest('MaaXYZ', 'MaaFramework')
+              };
+              if (context.ref.startsWith('refs/tags/v')) {
+                fs.mkdirSync(process.env.RUNNER_TEMP + '/pinned', {recursive: true});
+                fs.writeFileSync(file, JSON.stringify(versions));
+                core.setOutput('save', true);
+              }
             }
-            core.setOutput('tag', data.tag_name);
+            if (!/^v?\d+\.\d+\.\d+$/.test(versions.maafw)) {
+              throw new Error('Unsupported MaaFramework release: ' + versions.maafw);
+            }
+            core.setOutput('mfa', versions.mfa);
+            core.setOutput('maafw', versions.maafw);
+      - uses: actions/upload-artifact@v7
+        if: steps.versions.outputs.save == 'true'
+        with:
+          name: build-versions
+          path: ${{ runner.temp }}/pinned/build-versions.json
+          if-no-files-found: error
       - id: set_tag
         run: |
           is_release=${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -64,7 +108,11 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/heads/* && -n "$version_tag" ]]; then
             skip_commit_build=true
           fi
-          tag=$(git describe --tags --match "v*" ${{ github.ref }} || true)
+          if [[ "$is_release" == "true" ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag=$(git describe --tags --match "v*" "$GITHUB_REF" || true)
+          fi
           if [[ $tag != v* ]]; then
             tag=$(curl -sX GET "https://api.github.com/repos/${{ github.repository }}/releases/latest" --header 'authorization: Bearer ${{ secrets.GITHUB_TOKEN }}' | awk '/tag_name/{print $4}' FS='["]')
             if [[ $tag != v* ]]; then
@@ -87,14 +135,15 @@ jobs:
           echo is_prerelease=$is_prerelease | tee -a $GITHUB_OUTPUT
           echo skip_commit_build=$skip_commit_build | tee -a $GITHUB_OUTPUT
     outputs:
-      maafw_tag: ${{ steps.maafw.outputs.tag }}
+      mfa_tag: ${{ steps.versions.outputs.mfa }}
+      maafw_tag: ${{ steps.versions.outputs.maafw }}
       tag: ${{ steps.set_tag.outputs.tag }}
       is_release: ${{ steps.set_tag.outputs.is_release }}
       is_prerelease: ${{ steps.set_tag.outputs.is_prerelease }}
       skip_commit_build: ${{ steps.set_tag.outputs.skip_commit_build }}
 
   windows:
-    if: ${{ needs.meta.outputs.skip_commit_build != 'true' }}
+    if: ${{ !inputs.macos_from && needs.meta.outputs.skip_commit_build != 'true' }}
     needs: meta
     runs-on: ${{ matrix.runner }}
     env:
@@ -117,8 +166,8 @@ jobs:
         uses: robinraju/release-downloader@v1
         with:
           repository: 7iko-07/MFAAvalonia
-          fileName: "MFAAvalonia-*-win-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}*"
-          latest: true
+          fileName: "MFAAvalonia-${{ needs.meta.outputs.mfa_tag }}-win-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}.zip"
+          tag: ${{ needs.meta.outputs.mfa_tag }}
           out-file-path: "install"
           extract: true
 
@@ -238,8 +287,8 @@ jobs:
             install
             !install/debug
 
-  unix:
-    if: ${{ needs.meta.outputs.skip_commit_build != 'true' }}
+  linux:
+    if: ${{ !inputs.macos_from && needs.meta.outputs.skip_commit_build != 'true' }}
     needs: meta
     runs-on: ${{ matrix.runner }}
     env:
@@ -253,15 +302,9 @@ jobs:
           - os: ubuntu-latest
             arch: aarch64
             runner: ubuntu-24.04-arm
-          - os: macos-latest
-            arch: x86_64
-            runner: macos-15-intel
-          - os: macos-latest
-            arch: aarch64
-            runner: macos-15
       fail-fast: false
 
-    steps:
+    steps: &unix_steps
       - uses: actions/checkout@v6
         with:
           submodules: true
@@ -270,8 +313,8 @@ jobs:
         uses: robinraju/release-downloader@v1
         with:
           repository: 7iko-07/MFAAvalonia
-          fileName: "MFAAvalonia-*-${{ matrix.os == 'ubuntu-latest' && 'linux' || 'osx' }}-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}*"
-          latest: true
+          fileName: "MFAAvalonia-${{ needs.meta.outputs.mfa_tag }}-${{ matrix.os == 'ubuntu-latest' && 'linux' || 'osx' }}-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}.tar.gz"
+          tag: ${{ needs.meta.outputs.mfa_tag }}
           out-file-path: "install"
           extract: true
 
@@ -361,53 +404,51 @@ jobs:
           name: MaaShiningNikki-${{ matrix.os == 'ubuntu-latest' && 'linux' || 'macos' }}-${{ matrix.arch }}
           path: "payload.tar"
 
+  macos:
+    # PR 和普通手动构建仍检查全部平台。发布时使用独立运行，避免阻塞主增量索引。
+    if: needs.meta.outputs.skip_commit_build != 'true' && (inputs.macos_from || needs.meta.outputs.is_release != 'true')
+    needs: meta
+    runs-on: ${{ matrix.runner }}
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: x86_64
+            runner: macos-15-intel
+          - os: macos-latest
+            arch: aarch64
+            runner: macos-15
+    steps: *unix_steps
+
   release:
-    if: ${{ needs.meta.outputs.is_release == 'true' }}
-    needs: [meta, windows, unix]
+    if: needs.meta.outputs.is_release == 'true' && !inputs.macos_from
+    needs: [meta, windows, linux]
     runs-on: ubuntu-latest
-    steps:
+    steps: &release_steps
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
-          pattern: MaaShiningNikki-*
+          pattern: ${{ inputs.macos_from && 'MaaShiningNikki-macos-*' || 'MaaShiningNikki-{win,linux}-*' }}
           path: release-assets
 
-      - name: Check release assets directory
-        run: |
-          ls -la release-assets
-          if [ -z "$(ls -A release-assets)" ]; then
-            echo "release-assets directory is empty"
-            exit 1
-          fi
-
-      - name: Compress and generate checksums
+      - name: Package the expected platforms
+        env:
+          PLATFORMS: ${{ inputs.macos_from && 'macos' || 'win linux' }}
+          TAG: ${{ needs.meta.outputs.tag }}
         run: |
           cd release-assets
-          echo "Generating checksums for all zip files..."
-          checksum_file="checksums.sha256"
-          touch "$checksum_file"
-
-          for f in *; do
-            if [ -d "$f" ]; then
-              echo "Processing directory: $f"
-              zip_file="$f-${{ needs.meta.outputs.tag }}.zip"
-              if [ -f "$f/payload.tar" ]; then
+          for platform in $PLATFORMS; do
+            for arch in x86_64 aarch64; do
+              f="MaaShiningNikki-$platform-$arch"
+              if [[ "$platform" != win ]]; then
                 tar -xpf "$f/payload.tar" -C "$f"
                 rm "$f/payload.tar"
               fi
-              (cd "$f" && zip -ry "../$zip_file" .)
-              if [ $? -eq 0 ]; then
-                echo "ZIP file created: ../$zip_file"
-                echo "Processing directory: $f"
-                sha256sum "$zip_file" >> "$checksum_file"
-                echo "" >> "$checksum_file"
-              else
-                echo "Failed to create ZIP file: ../$zip_file"
-                exit 1
-              fi
-            else
-              echo "Skipping non-directory: $f"
-            fi
+              (cd "$f" && zip -qry "../$f-$TAG.zip" .)
+            done
           done
 
       - name: Generate incremental updates from final packages
@@ -417,7 +458,7 @@ jobs:
           python tools/ci/build_incremental_updates.py
           --assets release-assets --repository "${{ github.repository }}"
           --version "${{ needs.meta.outputs.tag }}" --history 3
-          --artifacts actions-assets
+          --artifacts actions-assets ${{ inputs.macos_from && '--append-macos' || '' }}
       - uses: actions/setup-node@v6
         continue-on-error: true
         with:
@@ -435,6 +476,7 @@ jobs:
             const {uploadIncrementalArtifacts} = await import(pathToFileURL(path.join(process.env.GITHUB_WORKSPACE, 'tools/ci/upload_incremental_artifacts.mjs')).href);
             await uploadIncrementalArtifacts('actions-assets', new DefaultArtifactClient());
       - uses: softprops/action-gh-release@v2
+        if: ${{ !inputs.macos_from }}
         with:
           files: |
             release-assets/*.zip
@@ -443,10 +485,42 @@ jobs:
           body_path: assets/resource/announcement/00_latest.md
           draft: false
           prerelease: ${{ needs.meta.outputs.is_prerelease == 'true' }}
-      - name: Trigger MirrorChyanUploading
-        shell: bash
-        run: |
-          gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan_release.yml -f tag=${{ needs.meta.outputs.tag }}
-          gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan_release_note.yml -f tag=${{ needs.meta.outputs.tag }}
+      - name: Attach macOS packages and combined checksums
+        if: inputs.macos_from
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          gh release upload "$TAG" release-assets/MaaShiningNikki-macos-*.zip --clobber
+          gh release upload "$TAG" release-assets/checksums.sha256 --clobber
+
+  start_macos:
+    needs: [meta, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start macOS build on the same tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: gh workflow run install.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f macos_from="$GITHUB_RUN_ID"
+
+  upload_macos:
+    if: inputs.macos_from && needs.meta.outputs.is_release == 'true'
+    needs: [meta, macos]
+    runs-on: ubuntu-latest
+    steps: *release_steps
+
+  mirrorchyan:
+    needs: [meta, release, upload_macos]
+    if: >-
+      !cancelled() && github.repository_owner == '7iko-07' &&
+      (needs.release.result == 'success' || needs.upload_macos.result == 'success')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.meta.outputs.tag }}
+      PLATFORMS: ${{ inputs.macos_from && 'macos' || 'win-linux' }}
+    steps:
+      - run: gh workflow run mirrorchyan_release.yml --repo "$GITHUB_REPOSITORY" -f tag="$TAG" -f platforms="$PLATFORMS"
+      - if: ${{ !inputs.macos_from }}
+        run: gh workflow run mirrorchyan_release_note.yml --repo "$GITHUB_REPOSITORY" -f tag="$TAG"

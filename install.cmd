@@ -1,1 +1,10 @@
-call uv run .\tools\install.py v0.0.1 win x86_64
+@echo off
+setlocal
+cd /d "%~dp0" || exit /b 1
+".venv\Scripts\python.exe" -B tools\build_local.py
+if errorlevel 1 (
+    echo Local build failed. See the error above.
+    pause
+    exit /b 1
+)
+exit /b 0

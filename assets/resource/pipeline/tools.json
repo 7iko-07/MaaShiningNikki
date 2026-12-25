@@ -17,6 +17,88 @@
         "timeout": 5000,
         "post_delay": 1000
     },
+    "返回活动积分页": {
+        "recognition": "TemplateMatch",
+        "template": "back1.png",
+        "roi": [0, 30, 105, 80],
+        "action": "Click",
+        "next": ["领取活动积分奖励", "活动积分页就绪"],
+        "timeout": 10000,
+        "focus": {"Node.PipelineNode.Failed": "未能返回活动积分页"}
+    },
+    "活动积分页就绪": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "ColorMatch",
+                "roi": [185, 1085, 490, 110],
+                "lower": [219, 219, 219],
+                "upper": [255, 255, 255],
+                "count": 8000
+            },
+            {
+                "recognition": "Or",
+                "any_of": ["进入与暖共舞", "进入拦截馋喵"]
+            }
+        ]
+    },
+    "领取活动积分奖励": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "TemplateMatch",
+                "roi": [183, 1088, 530, 65],
+                "template": ["签到感叹号.png", "签到活跃度感叹号.png"],
+                "threshold": [0.64, 0.67]
+            },
+            "活动积分页就绪"
+        ],
+        "action": "Click",
+        "target_offset": [-38, 38, 0, 0],
+        "next": ["关闭活动积分奖励"],
+        "timeout": 10000,
+        "focus": {"Node.PipelineNode.Failed": "未识别到积分奖励弹窗"}
+    },
+    "关闭活动积分奖励": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "roi": [460, 640, 155, 165],
+                "template": "activity_points/new.png",
+                "threshold": 0.85
+            },
+            {
+                "recognition": "TemplateMatch",
+                "roi": [295, 970, 125, 110],
+                "template": "activity_points/progress.png",
+                "threshold": 0.82
+            },
+            "关闭舞力无限扫荡奖励",
+            {
+                "recognition": "OCR",
+                "roi": [600, 1150, 118, 112],
+                "expected": ["分享"],
+                "model": "ppocr_v6"
+            },
+            {
+                "recognition": "OCR",
+                "roi": [295, 924, 120, 105],
+                "expected": ["^\\d+\\s*/\\s*\\d+$"],
+                "model": "ppocr_v6"
+            }
+        ],
+        "action": "Custom",
+        "custom_action": "click_and_wait_change",
+        "custom_action_param": {
+            "target": [670, 640],
+            "popup_node": "关闭活动积分奖励",
+            "ready_nodes": ["活动积分页就绪"]
+        },
+        "max_hit": 8,
+        "next": ["关闭活动积分奖励", "领取活动积分奖励", "活动积分页就绪"],
+        "timeout": 10000
+    },
     "点击菜单": {
         "recognition": {
             "type": "DirectHit",

@@ -56,6 +56,7 @@
         "roi": [628, 1216, 48, 44],
         "expected": ["^0\\s*/\\s*1$"],
         "model": "ppocr_v6",
+        "next": ["返回活动积分页"],
         "focus": {"Node.Action.Succeeded": "舞力无限：今日领奖次数已用完"}
     },
     "舞力无限一键扫荡": {
@@ -111,6 +112,7 @@
             "popup_node": "关闭舞力无限扫荡奖励",
             "ready_nodes": ["舞力无限领奖次数用尽"]
         },
+        "next": ["返回活动积分页"],
         "focus": {"Node.Action.Succeeded": "舞力无限：已领取扫荡奖励"}
     }
 }

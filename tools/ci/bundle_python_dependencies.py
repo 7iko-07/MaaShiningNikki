@@ -58,6 +58,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--framework-version", required=True)
     parser.add_argument("--install-dir", type=Path, default=Path("install"))
+    parser.add_argument("--local", action="store_true", help="保留本地 pip 和满足要求的依赖")
     args = parser.parse_args()
     root = args.install_dir.resolve()
     python_root = root / "python"
@@ -69,7 +70,7 @@ def main():
         [sys.executable, "-I", "-m", "pip", "--isolated", "install",
          "--disable-pip-version-check", "--no-cache-dir", "--no-warn-script-location",
          "--only-binary=:all:",
-         "--index-url", "https://pypi.org/simple", "--upgrade",
+         "--index-url", "https://pypi.org/simple", *([] if args.local else ["--upgrade"]),
          "-r", str(root / "requirements.txt"), f"maafw=={expected}"],
         check=True,
     )
@@ -89,7 +90,8 @@ def main():
         json.dumps({"maafw_version": expected, "packages": packages},
                    ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
     )
-    trim_python(python_root)
+    if not args.local:
+        trim_python(python_root)
     print(f"Bundled Python dependencies: {packages}")
 
 

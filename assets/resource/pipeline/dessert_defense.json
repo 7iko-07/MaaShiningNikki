@@ -40,7 +40,7 @@
             }
         ],
         "action": "Click",
-        "next": ["甜点防线结算", "甜点防线拦截猫爪"],
+        "next": ["甜点防线取消继续", "甜点防线结算", "甜点防线拦截猫爪"],
         "timeout": 10000,
         "focus": {"Node.PipelineNode.Failed": "甜点防线：等待进入游戏超时"}
     },
@@ -173,6 +173,7 @@
     "甜点防线完成": {
         "recognition": "Custom",
         "custom_recognition": "dessert_start_ready",
-        "focus": {"Node.Action.Succeeded": "甜点防线：今日积分已达上限，任务完成"}
+        "next": ["返回活动积分页"],
+        "focus": {"Node.Action.Succeeded": "甜点防线：今日积分已达上限"}
     }
 }
